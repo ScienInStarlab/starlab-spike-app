@@ -1,0 +1,1558 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>스타랩 스파이크 프라임</title>
+<meta name="claude:search" content="스파이크 프라임 수업 때 쓰는 앱. 첫 화면에서 게임을 고르고, 아이들이 직접 코딩한 모형을 연결하면 모형의 움직임으로 게임이 진행된다. 첫 게임은 다섯 단계로 된 피트니스 가젯이다. 달까지 가기, 춤 잔치, 별 따기, 떡방아, 떡 배달마다 반 전체가 함께 이루는 목표가 있다. 허브 없이도 연습할 수 있다.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap">
+<style>
+/* 옆 패널처럼 크기가 스스로 바뀌는 창에서도 흔들리지 않도록, 화면 높이(vh)나 너비 분기점을 쓰지 않는다. */
+:root { color-scheme: light; --night: #1f2f6b; --deep: #172352; --moon: #ffdf8e; --mint: #0f8a7f; --orange: #f7892b; --ink: #1b2233; --paper: #ffffff; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--moon); color: var(--ink); font: 19px/1.45 'Jua', 'NanumSquareRound', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; overflow-x: clip; word-break: keep-all; }
+main { max-width: 1120px; margin: 0 auto; padding: 0 0 32px; }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
+button:focus-visible { outline: 4px solid var(--orange); outline-offset: 3px; }
+[hidden] { display: none !important; }
+
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; padding: 8px 16px; }
+#home { font-size: 24px; min-height: 44px; padding: 0; }
+#link { flex: 1 1 220px; font-size: 17px; }
+header .pill { min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); border-radius: 22px; font-size: 16px; background: var(--paper); }
+
+#stage { position: relative; container-type: inline-size; background: var(--night); overflow: hidden; border-radius: 18px; margin: 0 10px; }
+#scene { display: block; width: 100%; height: auto; aspect-ratio: 1000 / 540; }
+#hud { position: absolute; left: 3cqw; top: 2.4cqw; color: #fff; font-size: clamp(15px, 3cqw, 32px); line-height: 1.25; max-width: 74%; }
+#hud b { display: block; font-weight: 400; font-size: clamp(34px, 9cqw, 98px); line-height: 1; color: #ffd23f; }
+#pop { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; text-align: center; background: rgb(23 35 82 / .86); color: #fff; padding: 2cqw 5cqw; font-size: clamp(16px, 3cqw, 32px); line-height: 1.35; }
+#pop h2 { margin: 0 0 1cqw; font-weight: 400; font-size: clamp(24px, 6cqw, 62px); line-height: 1.1; color: #ffd23f; }
+#pop p { margin: 0; }
+#pop svg { width: 34cqw; max-width: 330px; height: auto; }
+
+/* 반 전체 목표 막대 */
+#class { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 14px 18px 0; }
+#classText { font-size: 21px; }
+#track { position: relative; flex: 1 1 240px; height: 26px; margin-right: 20px; border: 3px solid var(--ink); border-radius: 13px; background: var(--paper); }
+#track i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--orange); border-radius: 10px 0 0 10px; }
+#track b { position: absolute; right: -20px; top: -10px; width: 40px; height: 40px; border-radius: 50%; background: #fff3c9; border: 3px solid var(--ink); }
+
+#panel { padding: 18px 16px 0; display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: center; justify-content: center; }
+#panel > p { flex: 1 1 100%; margin: 0; text-align: center; font-size: 22px; }
+#panel > p.small { font-size: 17px; }
+.go { min-height: 64px; padding: 10px 30px; border-radius: 32px; background: var(--orange); color: var(--ink); font-size: 25px; border: 4px solid var(--ink); }
+.go.second { background: var(--paper); }
+.go:active, .hubkey:active { transform: translateY(3px); }
+.go:disabled { opacity: .45; cursor: default; }
+
+.levels { flex: 1 1 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
+.levels button { flex: 1 1 230px; max-width: 360px; }
+.levels.five button { flex-basis: 176px; }
+.levels button { display: block; text-align: center; padding: 12px 12px 16px; border-radius: 20px; background: var(--night); color: #fff; font-size: 18px; line-height: 1.35; }
+.levels button:disabled { cursor: default; background: #4a5583; }
+.levels strong, .levels span { display: block; }
+.levels strong { font-weight: 400; font-size: 26px; color: #ffd23f; }
+.levels svg { display: block; margin: 0 auto; width: 150px; height: 104px; }
+
+.link { min-height: 44px; padding: 0 12px; font-size: 18px; text-decoration: underline; text-underline-offset: 4px; }
+
+/* 연습용 코드 블록 */
+.code { flex: 0 1 460px; font-size: 20px; color: #fff; }
+.stackbox > div, .inner > div { width: fit-content; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 7px 16px; border-radius: 8px; min-height: 46px; border-bottom: 3px solid rgb(0 0 0 / .22); }
+.code .hat { background: #a86f00; border-radius: 22px 22px 8px 8px; }
+.code .motor { background: #1f6fd6; }
+.code .loop { background: #a86f00; display: block; padding: 7px 0 14px 16px; }
+.code .loop > span { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding-bottom: 7px; }
+.code .box { background: #c2410c; }
+.code .blank { background: #fff1a8; color: var(--ink); min-width: 190px; justify-content: center; border: 3px dashed #a86f00; }
+.code.two { flex: 0 1 680px; display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: flex-start; }
+.stackbox { flex: 0 0 auto; max-width: 100%; }
+.inner .loop { width: auto; background: #8a5a00; border-radius: 8px 0 0 8px; }
+.hubkey.touch { width: 168px; height: 168px; background: #e8453c; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.hubkey:disabled { opacity: .45; }
+.num { display: inline-flex; align-items: center; background: #fff; color: var(--ink); border-radius: 22px; }
+.num button { width: 44px; height: 44px; font-size: 26px; line-height: 1; border-radius: 22px; }
+.num output { min-width: 34px; text-align: center; font-size: 23px; }
+.side { flex: 0 1 300px; text-align: center; }
+.side .num { margin-left: 12px; }
+.side .go { display: block; margin: 0 auto 12px; }
+.hubkey { width: 132px; height: 132px; border-radius: 50%; background: #1f6fd6; color: #fff; border: 6px solid var(--ink); font-size: 24px; line-height: 1.15; touch-action: manipulation; }
+.code .light { background: #6b3fa0; }
+.code .wait { background: #a86f00; }
+.swap { min-height: 44px; padding: 0 12px; border-radius: 22px; background: #fff; color: var(--ink); }
+.pixels { flex: none; width: 238px; padding: 4px; background: #43266b; border-radius: 10px; line-height: 0; font-size: 0; }
+.pixels button { display: inline-block; width: 44px; height: 44px; margin: 1px; border-radius: 8px; background: #5b3f8f; }
+.pixels button.on { background: #ffd23f; }
+.pix { display: block; width: 48px; height: 48px; }
+</style>
+</head>
+<body>
+<main id="app">
+  <header>
+    <button id="home" type="button">스타랩 스파이크 프라임</button>
+    <span id="link" role="status">모형을 아직 연결하지 않았어요</span>
+    <button id="unlink" type="button" class="pill" hidden>연결 끊기</button>
+    <button id="sound" type="button" class="pill" aria-pressed="true">소리 켜짐</button>
+  </header>
+  <section id="stage" aria-live="polite">
+    <svg id="scene" viewBox="0 0 1000 540" role="img" aria-label="게임 화면"></svg>
+    <div id="hud"></div>
+    <div id="pop" hidden></div>
+  </section>
+  <section id="class" aria-label="우리 반 목표" hidden><span id="classText"></span><div id="track"><i></i><b></b></div></section>
+  <section id="panel"></section>
+</main>
+<script>
+/* 스파이크 프라임 허브(스파이크 앱 3 운영체제)와 주고받는 메시지.
+   근거: 레고가 공개한 프로토콜 문서 https://lego.github.io/spike-prime-docs
+   이 파일은 화면을 모르고, 바이트만 다룬다. */
+(function (root) {
+  const END = 0x02, PRIORITY = 0x01, OFFSET = 2, MAX_BLOCK = 84, XOR = 3;
+
+  function encode(data) {
+    const out = [];
+    let codeAt = 0, block = 0;
+    const begin = () => { codeAt = out.length; out.push(0xff); block = 1; };
+    begin();
+    for (const b of data) {
+      if (b > END) { out.push(b); block++; }
+      if (b <= END || block > MAX_BLOCK) {
+        if (b <= END) out[codeAt] = b * MAX_BLOCK + block + OFFSET;
+        begin();
+      }
+    }
+    out[codeAt] = block + OFFSET;
+    return out;
+  }
+
+  function decode(data) {
+    const out = [];
+    const open = (code) => {
+      if (code === 0xff) return [null, MAX_BLOCK + 1];
+      let value = Math.floor((code - OFFSET) / MAX_BLOCK), block = (code - OFFSET) % MAX_BLOCK;
+      if (block === 0) { block = MAX_BLOCK; value--; }
+      return [value, block];
+    };
+    let [value, block] = open(data[0]);
+    for (let i = 1; i < data.length; i++) {
+      block--;
+      if (block > 0) { out.push(data[i]); continue; }
+      if (value !== null) out.push(value);
+      [value, block] = open(data[i]);
+    }
+    return out;
+  }
+
+  const pack = (bytes) => Uint8Array.from([...encode(bytes).map((b) => b ^ XOR), END]);
+
+  /* 블루투스는 한 메시지를 여러 조각으로 나눠 보낼 수 있어서, 끝 표시가 올 때까지 모은다. */
+  class FrameReader {
+    constructor(onMessage) { this.buf = []; this.onMessage = onMessage; }
+    feed(bytes) {
+      for (const b of bytes) {
+        if (b === PRIORITY) { this.buf = []; continue; }
+        if (b !== END) { this.buf.push(b ^ XOR); continue; }
+        const body = this.buf; this.buf = [];
+        if (!body.length) continue;
+        const msg = parse(Uint8Array.from(decode(body)));
+        if (msg) this.onMessage(msg);
+      }
+    }
+  }
+
+  // 알림 안에 들어 있는 장치별 메시지의 길이
+  const SIZE = { 0x00: 2, 0x01: 21, 0x02: 26, 0x0a: 12, 0x0b: 4, 0x0c: 9, 0x0d: 4, 0x0e: 11 };
+
+  function parse(u8) {
+    if (!u8.length) return null;
+    const v = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    try {
+      switch (u8[0]) {
+        case 0x01: return { type: 'info', firmware: `${v.getUint8(5)}.${v.getUint8(6)}.${v.getUint16(7, true)}`, maxPacket: v.getUint16(9, true) };
+        case 0x20: return { type: 'program', running: v.getUint8(1) === 0 };
+        case 0x29: return { type: 'notifyReply', ok: v.getUint8(1) === 0 };
+        case 0x3c: return { type: 'devices', devices: parseDevices(u8.subarray(3)) };
+        default: return { type: 'other', id: u8[0] };
+      }
+    } catch (e) { return null; }
+  }
+
+  function parseDevices(u8) {
+    const v = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), list = [];
+    let i = 0;
+    while (i < u8.length) {
+      const id = u8[i], n = SIZE[id];
+      if (!n || i + n > u8.length) break;
+      if (id === 0x00) list.push({ kind: 'battery', percent: u8[i + 1] });
+      if (id === 0x01) list.push({ kind: 'tilt', pitch: v.getInt16(i + 5, true), roll: v.getInt16(i + 7, true), accel: [9, 11, 13].map((k) => v.getInt16(i + k, true)) });
+      if (id === 0x02) list.push({ kind: 'light', pixels: Array.from(u8.subarray(i + 1, i + 26)) });
+      if (id === 0x0a) list.push({ kind: 'motor', port: u8[i + 1], angle: v.getInt16(i + 3, true), power: v.getInt16(i + 5, true), speed: v.getInt8(i + 7), position: v.getInt32(i + 8, true) });
+      if (id === 0x0b) list.push({ kind: 'force', port: u8[i + 1], value: u8[i + 2], pressed: u8[i + 3] === 1 });
+      if (id === 0x0c) list.push({ kind: 'color', port: u8[i + 1], color: v.getInt8(i + 2) });
+      if (id === 0x0d) list.push({ kind: 'distance', port: u8[i + 1], mm: v.getInt16(i + 2, true) });
+      i += n;
+    }
+    return list;
+  }
+
+  const infoRequest = () => [0x00];
+  const notifyRequest = (ms) => [0x28, ms & 255, ms >> 8];
+
+  /* 연습용 가상 모형이 진짜 허브와 똑같은 바이트를 만들 때 쓴다.
+     x = { motors: [{port, angle, position, power}], touch: {port, pressed}, color: {port, value}, distance: {port, mm}, accel: [x, y, z], light: [25칸] } */
+  function deviceNotification(x) {
+    const p = [0x00, 100], put = (n, fill) => { const b = new DataView(new ArrayBuffer(n)); fill(b); p.push(...new Uint8Array(b.buffer)); };
+    if (x.accel) put(21, (b) => { b.setUint8(0, 0x01); x.accel.forEach((a, k) => b.setInt16(9 + k * 2, a, true)); });
+    if (x.light) p.push(0x02, ...x.light);
+    for (const m of x.motors || []) put(12, (b) => { b.setUint8(0, 0x0a); b.setUint8(1, m.port); b.setUint8(2, 0x30); b.setInt16(3, m.angle, true); b.setInt16(5, m.power || 0, true); b.setInt8(7, m.speed || 0); b.setInt32(8, m.position, true); });
+    if (x.touch) p.push(0x0b, x.touch.port, x.touch.pressed ? 60 : 0, x.touch.pressed ? 1 : 0);
+    if (x.color) put(9, (b) => { b.setUint8(0, 0x0c); b.setUint8(1, x.color.port); b.setInt8(2, x.color.value); });
+    if (x.distance) put(4, (b) => { b.setUint8(0, 0x0d); b.setUint8(1, x.distance.port); b.setInt16(2, x.distance.mm, true); });
+    return [0x3c, p.length & 255, p.length >> 8, ...p];
+  }
+  const programFlow = (running) => [0x20, running ? 0 : 1];
+
+  root.Protocol = { encode, decode, pack, FrameReader, parse, infoRequest, notifyRequest, deviceNotification, programFlow };
+})(typeof window === 'undefined' ? module.exports : window);
+</script>
+<script>
+/* 모형의 움직임을 "얼마나 올라왔나(0~1)"와 "윗몸일으키기 몇 번"으로 바꾼다.
+   모형마다 모터 위치와 각도가 달라서, 몸풀기 때 가장 크게 움직인 신호를 스스로 고른다. */
+(function (root) {
+  const MIN_MOTOR = 15;   // 이보다 작게 움직인 모터는 무시 (도)
+  const MIN_TILT = 150;   // 허브 기울기
+  const wrap = (d, full) => (d > full / 2 ? d - full : d < -full / 2 ? d + full : d);
+
+  class Channels {
+    constructor() { this.raw = {}; this.val = {}; }
+    /* 모터는 절대 각도(-180~179)를 이어 붙여 쓴다. 프로그램이 시작될 때 상대 위치가 0으로 바뀌어도 흔들리지 않는다. */
+    update(devices) {
+      const put = (key, v, full) => {
+        this.val[key] = key in this.raw ? this.val[key] + wrap(v - this.raw[key], full) : v;
+        this.raw[key] = v;
+      };
+      for (const d of devices) {
+        if (d.kind === 'motor') put('motor' + d.port, d.angle, 360);
+        if (d.kind === 'tilt') { put('pitch', d.pitch, 3600); put('roll', d.roll, 3600); }
+      }
+      return this.val;
+    }
+  }
+
+  /* 몸풀기: 윗몸일으키기를 두세 번 보고 기준을 정한다. */
+  class Calibrator {
+    constructor() { this.track = {}; this.lastMove = null; }
+    feed(values, t) {
+      for (const k in values) {
+        const v = values[k];
+        const c = this.track[k] || (this.track[k] = { first: v, last: v, min: v, max: v, travel: 0, still: v });
+        c.travel += Math.abs(v - c.last); c.last = v;
+        c.min = Math.min(c.min, v); c.max = Math.max(c.max, v);
+        const unit = k.startsWith('motor') ? MIN_MOTOR : MIN_TILT;
+        if (Math.abs(v - c.still) > unit / 3) { c.still = v; if (c.max - c.min >= unit) this.lastMove = t; }
+      }
+    }
+    moved() { return this.lastMove !== null; }
+    settled(t) { return this.moved() && t - this.lastMove > 1500; }
+    result() {
+      let best = null;
+      for (const k in this.track) {
+        const c = this.track[k], motor = k.startsWith('motor');
+        const size = (c.max - c.min) / (motor ? MIN_MOTOR : MIN_TILT);
+        if (size < 1) continue;
+        const score = size + (motor ? 1000 : 0); // 모터가 있으면 모터를 먼저 믿는다
+        if (!best || score > best.score) best = { key: k, score, c };
+      }
+      if (!best) return null;
+      const { key, c } = best, net = c.last - c.first;
+      if (key.startsWith('motor') && Math.abs(net) > 300 && Math.abs(net) / c.travel > 0.9)
+        return { key, mode: 'crank', rest: c.first };
+      const up = c.max - c.first >= c.first - c.min ? c.max : c.min;
+      return { key, mode: 'swing', rest: c.first, span: up - c.first };
+    }
+  }
+
+  class RepCounter {
+    constructor(cal) { this.cal = cal; this.reset(); }
+    reset() { this.count = 0; this.up = false; this.low = null; this.high = null; this.h = 0; this.times = []; this.lastMove = null; this.prev = null; }
+    height(v) {
+      const c = this.cal;
+      if (c.mode === 'crank') return (1 - Math.cos(((v - c.rest) * Math.PI) / 180)) / 2;
+      return (v - c.rest) / c.span;
+    }
+    /* 올라온 순간 1번으로 센다. 바로 앞의 가장 낮은 곳에서 전체의 40% 넘게 올라와야 한다. */
+    feed(values, t) {
+      if (!(this.cal.key in values)) return false;
+      const h = this.height(values[this.cal.key]);
+      if (this.prev === null || Math.abs(h - this.prev) > 0.04) { if (this.prev !== null) this.lastMove = t; this.prev = h; }
+      this.h = Math.max(0, Math.min(1.1, h));
+      let hit = false;
+      if (this.low === null) this.low = this.high = h;
+      if (!this.up) {
+        this.low = Math.min(this.low, h);
+        if (h - this.low > 0.4) { this.up = true; this.high = h; this.count++; this.times.push(t); hit = true; }
+      } else {
+        this.high = Math.max(this.high, h);
+        if (this.high - h > 0.4) { this.up = false; this.low = h; }
+      }
+      return hit;
+    }
+  }
+  /* 터치 센서를 누른 횟수와 빠르기. 꾹 누르고 있으면 한 번으로만 센다.
+     한 번 누르면 윗몸일으키기 한 번을 인정한다. 몫은 6번까지만 모이고, 5초 동안 안 누르면 사라진다.
+     그래서 누르지 않고 코드만 돌리거나, 누르다가 멈추면 횟수가 늘지 않는다. */
+  class TouchMeter {
+    constructor() { this.seen = false; this.down = {}; this.reset(); }
+    reset() { this.times = []; this.credit = 0; }
+    feed(devices, t) {
+      let hit = false;
+      for (const d of devices) {
+        if (d.kind !== 'force') continue;
+        this.seen = true;
+        if (d.pressed && !this.down[d.port]) { hit = true; this.times.push(t); this.credit = Math.min(6, this.credit + 1); }
+        this.down[d.port] = d.pressed;
+      }
+      this.times = this.times.filter((x) => t - x < 5000);
+      if (!this.times.length) this.credit = 0;
+      return hit;
+    }
+    /* 요즘 1.5초 동안 1초에 몇 번 눌렀나 */
+    rate(t) { return this.times.filter((x) => t - x < 1500).length / 1.5; }
+    spend() { if (this.credit < 1) return false; this.credit--; return true; }
+  }
+  /* 아이의 코드가 모형을 움직였는지. 허브가 "프로그램 시작"을 알렸거나 모터가 스스로 힘을 쓰고 있을 때만 참이다.
+     손으로 모형을 흔들어서는 게임이 진행되지 않는다. */
+  class CodeWatch {
+    constructor() { this.running = null; this.drivenAt = null; }
+    program(running) { this.running = running; }
+    feed(devices, t) { if (devices.some((d) => d.kind === 'motor' && d.power)) this.drivenAt = t; }
+    ok(t) { return this.running === true || (this.drivenAt !== null && t - this.drivenAt < 1500); }
+  }
+  /* 모터가 얼마나 돌았는지로 센다(한 바퀴가 한 번). 어느 쪽으로 돌아도, 반 바퀴씩 끊어 돌아도 된다. */
+  class TravelCounter {
+    constructor(key, per = 360) { this.key = key; this.per = per; this.last = null; this.hand = 0; this.reset(); }
+    reset() { this.travel = 0; this.count = 0; this.lastMove = null; this.rest = null; }
+    get turns() { return this.travel / this.per; }
+    /* driven: 아이의 코드가 움직이는 중인가. 돌려주는 값: 'turn' 한 바퀴를 다 돎, 'hand' 코드 없이 손으로 돌림 */
+    feed(values, t, driven = true) {
+      if (!(this.key in values)) return null;
+      const v = values[this.key]; if (this.last === null) this.last = v;
+      const d = Math.abs(v - this.last), idle = this.lastMove === null ? 0 : t - this.lastMove;
+      if (d < 2) { // 쉬는 동안 조금 더 돌았거나 덜 돈 것을 맞춘다. 그래야 여러 번 해도 어긋나지 않는다
+        const half = Math.round(this.turns * 2) / 2; if (idle > 300 && Math.abs(this.turns - half) < 0.12) this.travel = half * this.per;
+        return null;
+      }
+      this.last = v;
+      if (!driven) { this.hand += d; if (this.hand < this.per / 3) return null; this.hand = 0; return 'hand'; }
+      this.rest = idle > 300 ? { at: this.turns, ms: idle } : null; // 방금 끝난 쉬는 시간(버티기를 잴 때 쓴다)
+      this.hand = 0; this.travel += d; this.lastMove = t;
+      if (this.turns >= this.count + 0.9) { this.count++; return 'turn'; }
+      return null;
+    }
+  }
+  /* 거리 센서 앞으로 가까이 왔다가 멀어지는 것 */
+  class NearWatch {
+    constructor(near = 150, far = 190) { this.near = near; this.far = far; this.is = false; this.seen = false; }
+    feed(devices) {
+      const d = devices.find((x) => x.kind === 'distance'); if (!d) return null; this.seen = true;
+      const close = d.mm > 0 && d.mm < this.near, away = d.mm < 0 || d.mm > this.far;
+      if (!this.is && close) { this.is = true; return 'near'; }
+      if (this.is && away) { this.is = false; return 'far'; }
+      return null;
+    }
+  }
+  /* 색 카드: 새 색이 두 번 이어서 보이면 카드 한 장. 카드를 치웠다가 다시 보여 주면 또 한 장. */
+  class CardWatch {
+    constructor(names) { this.names = names; this.now = null; this.try = null; this.seen = false; }
+    feed(devices) {
+      const d = devices.find((x) => x.kind === 'color'); if (!d) return null; this.seen = true;
+      const c = this.names[d.color] || null; if (c !== this.try) { this.try = c; return null; }
+      if (c === this.now) return null; this.now = c; return c;
+    }
+  }
+  /* 뛰어오름: 공중에 뜨면 가속도가 거의 0이 된다. 땅에서 걷거나 허브를 만지는 것과 구별된다. */
+  class JumpWatch {
+    constructor() { this.base = null; this.low = 0; this.since = null; }
+    feed(devices, t) {
+      const d = devices.find((x) => x.kind === 'tilt' && x.accel); if (!d) return null;
+      const g = Math.hypot(...d.accel); if (!g && this.base === null) return null;
+      if (this.base === null) this.base = g; const r = g / this.base;
+      if (r > 0.75 && r < 1.3) this.base += (g - this.base) * 0.05;
+      if (r < 0.5) { if (!this.low++) this.since = t; return null; }
+      const air = this.low >= 2 ? t - this.since : 0; this.low = 0; return air ? { air } : null;
+    }
+  }
+  /* 허브 화면에 켜진 그림. 새 그림이 켜지는 순간을 알려 준다. */
+  class LightWatch {
+    constructor() { this.now = ''; }
+    feed(devices) {
+      const d = devices.find((x) => x.kind === 'light'); if (!d) return null;
+      const on = d.pixels.map((p) => (p > 0 ? 1 : 0)), key = on.join(''), lit = on.reduce((a, b) => a + b, 0); if (key === this.now) return null; this.now = key; return lit ? { key, lit, on } : null;
+    }
+  }
+  root.Motion = { TravelCounter, NearWatch, CardWatch, JumpWatch, LightWatch, CodeWatch, TouchMeter, Channels, Calibrator, RepCounter };
+})(typeof window === 'undefined' ? module.exports : window);
+</script>
+<script>
+/* 진짜 허브: 크롬의 웹 블루투스로 연결한다. 모형을 움직이지 않고 움직임만 읽는다. */
+(function () {
+  const SERVICE = '0000fd02-0000-1000-8000-00805f9b34fb';
+  const RX = '0000fd02-0001-1000-8000-00805f9b34fb';
+  const TX = '0000fd02-0002-1000-8000-00805f9b34fb';
+  const EVERY_MS = 50;
+
+  class Hub {
+    constructor(onMessage, onLost) { this.onMessage = onMessage; this.onLost = onLost; this.maxPacket = 20; }
+    static supported() { return !!(navigator.bluetooth && navigator.bluetooth.requestDevice); }
+
+    async connect() {
+      const device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE] }] });
+      this.device = device;
+      device.addEventListener('gattserverdisconnected', () => { if (!this.closing) this.onLost(); });
+      const server = await device.gatt.connect();
+      const service = await server.getPrimaryService(SERVICE);
+      this.rx = await service.getCharacteristic(RX);
+      const tx = await service.getCharacteristic(TX);
+      let gotInfo, gotData;
+      const info = new Promise((r) => (gotInfo = r)), data = new Promise((r) => (gotData = r));
+      const reader = new Protocol.FrameReader((m) => {
+        if (m.type === 'info') { this.maxPacket = m.maxPacket || 20; gotInfo(); }
+        if (m.type === 'devices') gotData();
+        this.onMessage(m);
+      });
+      tx.addEventListener('characteristicvaluechanged', (e) => {
+        const v = e.target.value;
+        reader.feed(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+      });
+      await tx.startNotifications();
+      await this.send(Protocol.infoRequest());
+      await within(info, 4000, '허브가 대답하지 않아요. 허브를 껐다 켜고 다시 연결해 주세요.');
+      await this.send(Protocol.notifyRequest(EVERY_MS));
+      await within(data, 4000, '허브가 움직임을 보내지 않아요. 허브를 껐다 켜고 다시 연결해 주세요.');
+      return device.name || '허브';
+    }
+    async send(bytes) {
+      const frame = Protocol.pack(bytes);
+      for (let i = 0; i < frame.length; i += this.maxPacket)
+        await this.rx.writeValueWithoutResponse(frame.slice(i, i + this.maxPacket));
+    }
+    close() { this.closing = true; if (this.device && this.device.gatt.connected) this.device.gatt.disconnect(); }
+  }
+  const within = (p, ms, text) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(text)), ms))]);
+  window.Hub = Hub;
+})();
+</script>
+<script>
+/* 연습용 가상 모형. 진짜 허브와 같은 바이트를 만들어 같은 길로 보낸다.
+   아이들의 블록 코드는 줄기마다 제너레이터 하나로 흉내 낸다. 빠르기 숫자는 문서 값이다:
+   미디엄 모터 100% = 1초에 1110도, 움직임 블록의 기본 가속 1800, 모터 블록의 기본 가속 4000(1초마다 초속). */
+(function (root) {
+  const P = root.Protocol || require('./protocol.js').Protocol;
+  const TICK = 50, STEP = 0.01, FULL_SPEED = 1110, wrap = (a) => ((((Math.round(a) + 180) % 360) + 360) % 360) - 180;
+
+  /* 천천히 출발해서 천천히 멈추는 움직임. 전체 시간과, t초일 때 간 거리(0~1)를 돌려준다. */
+  function glide(turn, speed, accel) {
+    const d = Math.abs(turn), top = Math.min((Math.max(1, Math.abs(speed)) / 100) * FULL_SPEED, Math.sqrt(d * accel)), up = top / accel, T = d / top + up;
+    return { T, at: (t) => (t <= 0 ? 0 : t >= T ? 1 : (t < up ? (accel * t * t) / 2 : t > T - up ? d - (accel * (T - t) ** 2) / 2 : top * (t - up / 2)) / d) };
+  }
+
+  class VirtualHub {
+    /* model: { motors: [{port, sign}] (함께 도는 모터 한 묶음) 또는 axes: {이름: [{port, sign}]}, touch: 자리, color: 자리, distance: 자리, imu: true, light: true }. 자리 번호는 A=0 ... F=5 */
+    constructor(onMessage, model = {}) {
+      this.reader = new P.FrameReader(onMessage); this.model = model; this.axes = {};
+      const axes = model.axes || { main: model.motors || [{ port: 0, sign: 1 }] };
+      for (const k in axes) this.axes[k] = { motors: axes[k], angle: 0, goal: 0, v: 0, power: 0 };
+      this.stacks = []; this.running = false; this.touch = false; this.color = -1; this.mm = -1; this.light = Array(25).fill(0); this.air = -1; this.vars = {};
+    }
+    start() { let last = Date.now(); this.timer = setInterval(() => { const t = Date.now(); this.tick(Math.min(500, t - last)); last = t; }, TICK); this.tick(); }
+    close() { clearInterval(this.timer); }
+    emit(bytes) { this.reader.feed(P.pack(bytes)); }
+    get moving() { return this.stacks.some((s) => !s.hat); }
+
+    // ---------- 블록 ----------
+    turn(axis, speed, turn, accel = 4000) { const a = this.axes[axis], from = a.angle, g = glide(turn, speed, accel); let t = 0; return (dt) => { t += dt; a.power = 3000; a.angle = from + turn * g.at(t); if (t < g.T) return false; a.power = 0; return true; }; }
+    spin(axis, speed) { const a = this.axes[axis]; a.goal = (speed / 100) * FULL_SPEED; return null; } // "켜기": 기다리지 않는다
+    wait(sec) { let t = 0; return (dt) => (t += dt) >= sec - 1e-9; }
+    until(test) { return () => test(); }
+    show(pixels, sec) { let t = 0; this.light = pixels; return (dt) => { t += dt; if (t < sec) return false; this.light = Array(25).fill(0); return true; }; }
+
+    // ---------- 프로그램 ----------
+    /* mains: 시작하면 도는 줄기들, hats: { touch, near, shake 때 도는 줄기 }. 레오는 새로 시작하면 다시 눕혀 놓은 것으로 본다. */
+    program(mains, hats = {}) {
+      this.stacks = mains.map((g) => ({ it: g(this) })); this.hats = hats; this.vars = {}; this.light = Array(25).fill(0);
+      this.halt(); if (!this.running) { this.running = true; this.emit(P.programFlow(true)); }
+    }
+    halt() { for (const k in this.axes) { Object.assign(this.axes[k], { goal: 0, v: 0, power: 0 }); if (this.model.motors) this.axes[k].angle = 0; } }
+    fire(name) { const g = this.running && this.hats && this.hats[name]; if (!g) return; this.stacks = this.stacks.filter((s) => s.hat !== name); this.stacks.push({ it: g(this), hat: name }); }
+    stop() { this.stacks = []; this.hats = {}; this.halt(); if (this.running) { this.running = false; this.emit(P.programFlow(false)); } }
+
+    // ---------- 아이가 하는 일 ----------
+    setTouch(down) { const was = this.touch; this.touch = down; if (down && !was) this.fire('touch'); this.report(); }
+    setColor(c) { this.color = c; }
+    setNear(near) { const was = this.mm > 0 && this.mm < 150; this.mm = near ? 90 : 420; if (near && !was) this.fire('near'); }
+    jump(sec = 0.35) { if (this.air > -0.12) return; this.air = sec; this.fire('shake'); }
+
+    /* 단순한 차례(1단계): steps = [{speed, turn}] 또는 [{wait}] */
+    run(steps) { this.program([function* (h) { for (const s of steps) yield s.wait ? h.wait(s.wait) : h.turn('main', s.speed, s.turn, 1800); }]); }
+
+    runPower(gain, turn) { this.program(...Program.power(gain, turn)); }
+
+    tick(ms = TICK) {
+      for (let left = ms / 1000; left > 1e-9; left -= STEP) {
+        this.air -= STEP;
+        for (const s of [...this.stacks]) {
+          for (let k = 0; k < 60; k++) {
+            if (!s.op) { const n = s.it.next(); if (n.done) { this.stacks = this.stacks.filter((x) => x !== s); break; } s.op = n.value; if (!s.op) continue; }
+            if (!s.op(k ? 0 : STEP)) break; s.op = null;
+          }
+        }
+        for (const k in this.axes) { const a = this.axes[k], dv = a.goal - a.v; if (a.goal || a.v) { a.v += Math.sign(dv) * Math.min(Math.abs(dv), 4000 * STEP); a.angle += a.v * STEP; a.power = a.v ? 2500 : 0; } }
+      }
+      this.report();
+      if (this.running && !this.stacks.length && !Object.keys(this.hats || {}).length) { this.running = false; this.halt(); this.emit(P.programFlow(false)); }
+    }
+    report() {
+      const m = this.model, x = { motors: [] };
+      for (const k in this.axes) for (const { port, sign } of this.axes[k].motors) x.motors.push({ port, position: Math.round(this.axes[k].angle * sign), angle: wrap(this.axes[k].angle * sign), power: this.axes[k].power });
+      if (m.touch !== undefined) x.touch = { port: m.touch, pressed: this.touch };
+      if (m.color !== undefined) x.color = { port: m.color, value: this.color };
+      if (m.distance !== undefined) x.distance = { port: m.distance, mm: this.mm };
+      if (m.imu) x.accel = this.air > 0 ? [40, 60, 30] : this.air > -0.1 ? [300, 2100, 200] : [0, 1000, 20];
+      if (m.light) x.light = this.light;
+      this.emit(P.deviceNotification(x));
+    }
+  }
+  const sitUp = (speed, turn) => [{ speed, turn }, { speed, turn: -turn }];
+  const repeat = (n, steps) => Array.from({ length: n }, () => steps.map((s) => ({ ...s }))).flat();
+  /* 1단계 2차시의 정답 코드: 줄기 1은 눌리면 힘을 바꾸고, 줄기 2는 모은 힘을 빠르기로 한 번에 쓴다. */
+  const power = (gain, turn) => [[function* (h) { h.vars.power = 0; for (;;) { if (h.vars.power > 0) { const s = Math.min(100, h.vars.power); h.vars.power = 0; yield h.turn('main', s, turn, 1800); yield h.turn('main', s, -turn, 1800); } else yield h.wait(0.01); } }], { *touch(h) { h.vars.power += gain; } }];
+  /* 2~5단계의 정답 코드(연습용). 진짜 수업에서는 아이들이 스파이크 앱에서 만든다. */
+  const dance = (moves, speed = 60) => [[function* (h) { for (const m of moves) yield h.turn(m, speed, 360); }]];
+  const cardDance = (rules, speed = 75) => [[function* (h) { for (;;) { let did = false; for (const [colors, axis] of rules) if (colors.includes(h.color)) { did = true; yield h.turn(axis, speed, 360); } if (!did) yield h.wait(0.01); } }]];
+  const jumpStar = (small, big, every) => [[], { *shake(h) { h.vars.n = (h.vars.n || 0) + 1; if (every && h.vars.n >= every) { h.vars.n = 0; yield h.show(big, 0.5); } else yield h.show(small, 0.3); } }];
+  const hold = (sec, times, speed = 50) => [[function* (h) { for (let i = 0; i < times; i++) { yield h.turn('main', speed, 180); yield h.wait(sec); yield h.turn('main', speed, 180); yield h.wait(1); } }]];
+  const mirror = (speed = 75, cm = 15) => [[function* (h) { const near = () => h.mm > 0 && h.mm < cm * 10; for (;;) { yield h.until(near); yield h.turn('main', speed, 180); yield h.until(() => !near()); yield h.turn('main', speed, 180); } }]];
+  const runFor = (sec, speed) => [[function* (h) { h.spin('main', speed); yield h.wait(sec); h.spin('main', 0); yield h.wait(0.3); }]];
+  const steps = (gain) => [[function* (h) { h.vars.power = 0; for (;;) { h.spin('main', Math.min(100, h.vars.power)); h.vars.power = 0; yield h.wait(1); } }], { *near(h) { h.vars.power += gain; } }];
+  const Program = { sitUp, repeat, power, dance, cardDance, jumpStar, hold, mirror, runFor, steps };
+  root.VirtualHub = VirtualHub; root.Program = Program;
+})(typeof window === 'undefined' ? module.exports : window);
+</script>
+<script>
+/* 어느 게임에서나 쓰는 색과 그림. 모두 직접 그린 도형이다. */
+(function (root) {
+  const C = { night: '#1f2f6b', deep: '#172352', moon: '#ffdf8e', crater: '#f2c464', hill: '#6fbf73', shade: '#57a55d', mint: '#17aa9d', orange: '#f7892b', red: '#e8453c', leaf: '#3bb54a', ink: '#1b2233', fur: '#ffffff', blush: '#ffb3b0', sky: '#dfe8ff', yellow: '#ffd23f', azure: '#5db3d8' };
+  const star = (r = 30, fill = C.yellow) => {
+    const p = Array.from({ length: 10 }, (_, i) => { const a = (i * Math.PI) / 5 - Math.PI / 2, q = i % 2 ? r * 0.5 : r; return `${(q * Math.cos(a)).toFixed(1)},${(q * Math.sin(a)).toFixed(1)}`; }).join(' ');
+    return `<polygon points="${p}" fill="${fill}" stroke="${C.ink}" stroke-width="4" stroke-linejoin="round"/>`;
+  };
+  const twinkles = [[70, 70], [160, 170], [240, 52], [352, 118], [430, 40], [560, 90], [655, 48], [742, 150], [850, 66], [930, 180], [965, 40], [40, 260], [610, 190]]
+    .map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${i % 3 ? 2.5 : 4}" fill="#fff" opacity="${i % 2 ? 0.9 : 0.55}"/>`).join('');
+  /* 첫 화면의 친구: 얼굴이 있는 네모 로봇 */
+  const homeScene = () => `
+    <rect width="1000" height="540" fill="${C.night}"/>${twinkles}
+    <path d="M0 470 Q260 418 520 432 T1000 452 V540 H0Z" fill="${C.hill}"/>
+    <ellipse cx="640" cy="452" rx="150" ry="18" fill="${C.shade}"/>
+    <g id="friend" transform="translate(640 300)" stroke="${C.ink}" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M-128 6 Q-196 -10 -206 -84 M128 6 Q196 -10 206 -84" fill="none" stroke-width="24"/><path d="M-128 6 Q-196 -10 -206 -84 M128 6 Q196 -10 206 -84" fill="none" stroke="${C.azure}" stroke-width="15"/>
+      <circle cx="-207" cy="-96" r="21" fill="#fff"/><circle cx="207" cy="-96" r="21" fill="#fff"/>
+      <rect x="-92" y="92" width="58" height="46" rx="12" fill="${C.azure}"/><rect x="34" y="92" width="58" height="46" rx="12" fill="${C.azure}"/>
+      <rect x="-132" y="-104" width="264" height="204" rx="30" fill="${C.yellow}"/><rect x="-104" y="-78" width="208" height="142" rx="20" fill="#fff"/>
+      <circle cx="-44" cy="-22" r="13" fill="${C.ink}" stroke="none"/><circle cx="44" cy="-22" r="13" fill="${C.ink}" stroke="none"/><path d="M-36 16 Q0 48 36 16" fill="none" stroke-width="7"/>
+    </g>`;
+  root.Shapes = { C, star, twinkles, homeScene };
+})(typeof window === 'undefined' ? module.exports : window);
+</script>
+<script>
+/* 스타랩 스파이크 프라임: 모든 게임이 함께 쓰는 부분.
+   허브 연결, 몸풀기(모형 알아보기), 화면 도우미, 게임을 고르는 첫 화면이 여기 있다.
+   게임은 Starlab.add({ id, name, sub, note, pic, open })로 한 줄씩 더한다. */
+window.Starlab = (function () {
+  const $ = (id) => document.getElementById(id), now = () => performance.now();
+  const PORT = 'ABCDEF';
+  const games = [];
+  let view = {};
+  /* 연결은 하나뿐이다. 게임을 옮겨 다녀도 끊지 않고, 모형마다 몸풀기 결과(cals)만 따로 기억한다. */
+  const link = { hub: null, virtual: false, name: '', channels: null, touch: new Motion.TouchMeter(), code: new Motion.CodeWatch(), calibrator: null, counter: null, cals: {}, motors: new Set(), forces: new Set(), seen: new Set(), counters: {}, sensors: {} };
+
+  // ---------- 소리 ----------
+  let audio = null, soundOn = true;
+  function beep(notes, each = 0.11) {
+    if (!soundOn || !audio) return;
+    notes.forEach((f, i) => {
+      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * each;
+      o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.16, t); g.gain.exponentialRampToValueAtTime(0.001, t + each * 1.6);
+      o.connect(g).connect(audio.destination); o.start(t); o.stop(t + each * 1.7);
+    });
+  }
+
+  // ---------- 저장 (이 컴퓨터 안에만) ----------
+  const load = (key, base) => { try { const o = JSON.parse(localStorage.getItem('starlab-spike-prime/' + key)); if (o && typeof o === 'object') return { ...base, ...o }; } catch (e) { /* 저장 없이 계속 */ } return { ...base }; };
+  const save = (key, value) => { try { localStorage.setItem('starlab-spike-prime/' + key, JSON.stringify(value)); } catch (e) { /* 저장 없이 계속 */ } };
+
+  // ---------- 허브에서 온 메시지 ----------
+  function onMessage(m) {
+    const t = now();
+    if (m.type === 'devices') {
+      link.motors = new Set(m.devices.filter((d) => d.kind === 'motor').map((d) => d.port)); link.forces = new Set(m.devices.filter((d) => d.kind === 'force').map((d) => d.port));
+      link.seen = new Set(m.devices.filter((d) => 'port' in d).map((d) => d.kind + d.port)); link.code.feed(m.devices, t);
+      const v = link.channels.update(m.devices);
+      if (link.touch.feed(m.devices, t) && view.tap) view.tap(t);
+      if (link.calibrator) link.calibrator.feed(v, t);
+      else if (link.counter && link.counter.feed(v, t) && view.rep) view.rep(t);
+      const mine = link.code.ok(t);
+      for (const k in link.counters) { const r = link.counters[k].feed(v, t, mine); if (r === 'turn' && view.turn) view.turn(k, t); if (r === 'hand' && view.nocode) view.nocode(t); }
+      for (const k in link.sensors) { const r = link.sensors[k].feed(m.devices, t); if (r && view[k]) view[k](r, t); }
+    }
+    if (m.type === 'program') { link.code.program(m.running); if (view.program) view.program(m.running, t); }
+  }
+  function status(text) { $('link').textContent = text; $('unlink').hidden = !link.hub; }
+  function fresh() { Object.assign(link, { channels: new Motion.Channels(), touch: new Motion.TouchMeter(), code: new Motion.CodeWatch(), calibrator: null, counter: null, cals: {}, motors: new Set(), forces: new Set(), seen: new Set(), counters: {}, sensors: {} }); }
+  function disconnect() { if (link.hub) link.hub.close(); link.hub = null; fresh(); status('모형을 아직 연결하지 않았어요'); }
+
+  async function connect(next) {
+    if (!Hub.supported()) return say('이 창에서는 모형을 연결할 수 없어요', '컴퓨터의 크롬이나 엣지에서 이 앱을 열어 주세요. 아이폰과 아이패드에서는 연결할 수 없어요.');
+    disconnect();
+    const back = next, hub = new Hub(onMessage, () => { disconnect(); (back.lost || home)(); say('모형과 연결이 끊어졌어요', '허브가 켜져 있는지 보고 다시 연결해 주세요.'); });
+    status('모형을 찾고 있어요');
+    try {
+      const name = await hub.connect();
+      link.hub = hub; link.virtual = false; link.name = name; status(name + ' 연결됨'); next();
+    } catch (e) {
+      hub.close(); status('모형을 아직 연결하지 않았어요');
+      if (e.name === 'NotFoundError') return; // 고르기 창을 그냥 닫음
+      if (e.name === 'SecurityError') return say('이 창에서는 모형을 연결할 수 없어요', '앱 파일을 내려받아 컴퓨터의 크롬이나 엣지에서 바로 열어 주세요.');
+      say('연결하지 못했어요', /허브/.test(e.message) ? e.message : '스파이크 앱에서 먼저 연결을 끊고, 허브를 껐다 켠 뒤에 다시 해 주세요.');
+    }
+  }
+  function practice(model, next) { disconnect(); link.hub = new VirtualHub(onMessage, model); link.virtual = true; link.modelKey = null; status('연습용 모형으로 하는 중'); link.hub.start(); next(); }
+
+  // ---------- 화면 도우미 ----------
+  function show(next) { $('hud').innerHTML = ''; $('pop').hidden = true; $('panel').innerHTML = ''; $('class').hidden = !next.goal; view = next; }
+  const draw = (svg) => { $('scene').innerHTML = svg; };
+  const hud = (html) => { $('hud').innerHTML = html; };
+  function button(text, fn, cls = 'go', root = $('panel')) { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = text; b.onclick = fn; root.append(b); return b; }
+  function line(text, cls = '') { const p = document.createElement('p'); p.className = cls; p.textContent = text; $('panel').append(p); return p; }
+  const clear = () => { $('panel').innerHTML = ''; };
+  function popup(title, lines, stars) {
+    const pop = $('pop');
+    pop.innerHTML = (stars === undefined ? '' : `<svg viewBox="-110 -42 220 84" role="img" aria-label="별 ${stars}개">${[-72, 0, 72].map((x, i) => `<g transform="translate(${x} 0)">${Shapes.star(33, i < stars ? '#ffd23f' : '#4a5a99')}</g>`).join('')}</svg>`) + '<h2></h2>';
+    pop.querySelector('h2').textContent = title;
+    for (const s of lines) { const p = document.createElement('p'); p.textContent = s; pop.append(p); }
+    pop.hidden = false;
+  }
+  let sayTimer = null;
+  function say(title, text) { popup(title, [text]); clearTimeout(sayTimer); const v = view; sayTimer = setTimeout(() => { if (view === v) $('pop').hidden = true; }, 5200); }
+  const at = (id, x, y, more = '') => { const e = $(id); if (e) e.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)}) ${more}`); };
+  /* 고르기 카드. items = [{name, sub, note, pic, open, off}] */
+  function cards(items, cls = '') {
+    const box = document.createElement('div'); box.className = 'levels ' + cls; $('panel').append(box);
+    for (const it of items) {
+      const b = document.createElement('button'); b.type = 'button'; b.disabled = !!it.off;
+      b.innerHTML = `<svg viewBox="-110 -62 220 124" aria-hidden="true">${it.pic}</svg><strong></strong><span></span><span></span>`;
+      b.children[1].textContent = it.name; b.children[2].textContent = it.sub; b.children[3].textContent = it.note || '';
+      b.onclick = it.open; box.append(b);
+    }
+  }
+  /* 연습용 코드 블록 */
+  function number(store, key, min, max, step = 1, changed) {
+    const s = document.createElement('span'); s.className = 'num';
+    s.innerHTML = `<button type="button" aria-label="줄이기">−</button><output>${store[key]}</output><button type="button" aria-label="늘리기">+</button>`;
+    const [a, b] = s.querySelectorAll('button'), o = s.querySelector('output');
+    const go = (d) => { store[key] = Math.max(min, Math.min(max, store[key] + d)); o.textContent = store[key]; if (changed) changed(); };
+    a.onclick = () => go(-step); b.onclick = () => go(step); return s;
+  }
+  function block(cls, ...parts) { const d = document.createElement('div'); d.className = cls; d.append(...parts); return d; }
+  /* 아이들이 스스로 정할 자리. 정답을 보여 주지 않는다 */
+  const blank = () => block('blank', '?');
+  function wrap(cls, head, ...inside) { const top = document.createElement('span'), box = block('inner', ...inside); top.append(...head); return block(cls, top, box); }
+  function code(...stacks) { const c = document.createElement('div'); c.className = 'code' + (stacks.length > 1 ? ' two' : ''); c.append(...stacks.map((s) => block('stackbox', ...s))); $('panel').append(c); return c; }
+  function side(...parts) { const s = document.createElement('div'); s.className = 'side'; s.append(...parts); $('panel').append(s); return s; }
+
+  let shownH = 0; // 부드럽게 따라가는 높이
+  const follow = () => (shownH += ((link.counter ? link.counter.h : 0) - shownH) * 0.45);
+  const settle = () => { shownH = 0; };
+
+  // ---------- 모형 준비: 연결하고 몸풀기 ----------
+  /* stage = { key, model(가상 모형), backdrop(), figure(h) 모형 그림, title } 에 더해서
+     몸풀기로 움직임을 알아보는 모형: warm(가상 몸풀기 동작), motors:[자리], tip
+     자리가 정해진 모형: parts:[[자리, 종류, 이름]], turns:{이름: 모터 자리}, sensors:{near, card, jump, light 를 만드는 함수}. 화면은 turn, near, card, jump, light 로 소식을 받는다. */
+  function prepare(stage, next) {
+    if (link.hub && link.virtual && link.modelKey !== stage.key && link.modelKey) { practice(stage.model, () => prepare(stage, next)); return; }
+    if (!link.hub) return connectScreen(stage, next);
+    link.modelKey = stage.key; link.counters = {}; link.sensors = {};
+    if (stage.parts) {
+      link.calibrator = null; link.counter = null;
+      for (const k in stage.turns || {}) link.counters[k] = new Motion.TravelCounter('motor' + stage.turns[k]);
+      for (const k in stage.sensors || {}) link.sensors[k] = stage.sensors[k]();
+      if (link.virtual || !stage.parts.length || link.cals[stage.key]) return next();
+      return partCheck(stage, next);
+    }
+    if (link.cals[stage.key]) { link.calibrator = null; link.counter = new Motion.RepCounter(link.cals[stage.key]); return next(); }
+    warmUp(stage, next);
+  }
+  function figureAt(stage, h, scale = 1.15) { const e = $('who'); if (e) { e.innerHTML = stage.figure(h); at('who', 500, 372, `scale(${scale})`); } }
+  function connectScreen(stage, next) {
+    show({ frame(t) { figureAt(stage, Math.abs(Math.sin(t / 520))); } });
+    draw(stage.backdrop() + '<g id="who"></g>'); hud(stage.title);
+    const go = () => prepare(stage, next); go.lost = () => connectScreen(stage, next);
+    button('모형 연결하기', () => connect(go));
+    button('모형 없이 해 보기', () => practice(stage.model, go), 'go second');
+    line('연결하기 전에 스파이크 앱에서 허브 연결을 끊어 주세요. 컴퓨터의 크롬이나 엣지에서 돼요.', 'small');
+    button(stage.backName || '처음으로', stage.back || home, 'link');
+  }
+  /* 줄이 제자리에 꽂혔는지 보고, 빠진 자리를 알려 준다 */
+  function partCheck(stage, next) {
+    const items = []; let done = null;
+    const go = () => { link.cals[stage.key] = true; next(); };
+    show({
+      frame(t) {
+        figureAt(stage, Math.abs(Math.sin(t / 520))); let miss = 0;
+        for (const [port, kind, , p, text] of items) { const on = link.seen.has(kind + port); if (!on) miss++; const s = (on ? '✓ ' : '○ ') + text + (on ? ' 잘 꽂혔어요' : ' 안 보여요. 줄을 확인해 주세요.'); if (p.textContent !== s) p.textContent = s; }
+        const say = miss ? '그래도 계속하기' : '계속하기'; if (done.textContent !== say) { done.textContent = say; done.className = miss ? 'go second' : 'go'; }
+      },
+    });
+    draw(stage.backdrop() + '<g id="who"></g>'); hud('선수 준비!<br>줄을 확인해요');
+    for (const [port, kind, name] of stage.parts) items.push([port, kind, name, line(''), `${PORT[port]} 자리 ${name}`]);
+    done = button('계속하기', go); button(stage.backName || '처음으로', stage.back || home, 'link');
+  }
+  function warmUp(stage, next) {
+    link.counter = null; link.calibrator = new Motion.Calibrator();
+    let ports = null, seen = '';
+    show({
+      frame(t) {
+        const c = link.calibrator; if (!c) return;
+        figureAt(stage, c.moved() ? 0.5 + 0.5 * Math.sin(t / 200) : 0);
+        if (ports) { const miss = stage.motors.filter((p) => !link.motors.has(p)).map((p) => PORT[p]); const text = miss.length ? `${miss.join(', ')} 자리에 모터가 안 보여요. 줄을 확인해 주세요.` : `모터 ${stage.motors.map((p) => PORT[p]).join(', ')} 잘 꽂혔어요.`; if (text !== seen) ports.textContent = seen = text; }
+        if (!c.settled(t)) return;
+        const r = c.result(); if (!r) { link.calibrator = new Motion.Calibrator(); return; }
+        link.calibrator = null; link.cals[stage.key] = r; link.counter = new Motion.RepCounter(r); settle(); beep([523, 659, 784]);
+        show({ frame() { figureAt(stage, follow()); } });
+        draw(stage.backdrop() + '<g id="who"></g>'); hud('몸풀기 끝!<br>선수의 움직임을 알았어요');
+        button('계속하기', next); button('몸풀기 다시', () => warmUp(stage, next), 'go second');
+      },
+    });
+    draw(stage.backdrop() + '<g id="who"></g>'); hud('선수 몸풀기<br>우리가 만든 코드로 2번 움직여요');
+    if (link.virtual) { link.hub.stop(); button('2번 움직이기', () => link.hub.run(stage.warm)); }
+    else { ports = line(''); line(stage.tip); line('손으로 움직이지 말고, 허브의 가운데 버튼으로 우리 프로그램을 시작해요. 다 움직이고 잠깐 멈추면 저절로 넘어가요.', 'small'); }
+  }
+
+  // ---------- 첫 화면 ----------
+  function home() {
+    link.calibrator = null; link.counter = null; link.counters = {}; link.sensors = {};
+    show({ frame(t) { at('friend', 640, 300 - Math.abs(Math.sin(t / 620)) * 26, `rotate(${(Math.sin(t / 900) * 4).toFixed(1)})`); } });
+    draw(Shapes.homeScene()); hud('스타랩<br>스파이크 프라임');
+    line('하고 싶은 게임을 골라요'); cards(games);
+  }
+
+  function begin() {
+    document.addEventListener('pointerdown', () => { try { audio = audio || new AudioContext(); audio.resume(); } catch (e) { /* 소리 없이 계속 */ } });
+    $('sound').onclick = () => { soundOn = !soundOn; $('sound').textContent = soundOn ? '소리 켜짐' : '소리 꺼짐'; $('sound').setAttribute('aria-pressed', soundOn); };
+    $('home').onclick = home; $('unlink').onclick = () => { disconnect(); home(); };
+    fresh(); home();
+    (function loop() { try { if (view.frame) view.frame(now()); } finally { requestAnimationFrame(loop); } })();
+  }
+  return { PORT, link, games, add: (g) => games.push(g), begin, home, prepare, connect, connectScreen, warmUp, partCheck, disconnect, show, draw, hud, button, line, clear, popup, say, at, cards, number, block, blank, wrap, code, side, beep, follow, settle, load, save, now, codeOk: () => link.code.ok(now()), isView: (v) => view === v };
+})();
+</script>
+<script>
+/* 피트니스 가젯에 쓰는 그림. 모두 직접 그린 도형이다. 발 가운데가 (0,0). */
+(function (root) {
+  const { C, star, twinkles } = root.Shapes || require('../../core/shapes.js').Shapes;
+
+  const rabbit = (mood = 'happy') => `
+  <g stroke="${C.ink}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+    <ellipse cx="-18" cy="-150" rx="13" ry="42" fill="${C.fur}" transform="rotate(-10 -18 -120)"/>
+    <ellipse cx="20" cy="-150" rx="13" ry="42" fill="${C.fur}" transform="rotate(12 20 -120)"/>
+    <ellipse cx="-19" cy="-147" rx="5" ry="26" fill="${C.blush}" stroke="none" transform="rotate(-10 -18 -120)"/>
+    <ellipse cx="21" cy="-147" rx="5" ry="26" fill="${C.blush}" stroke="none" transform="rotate(12 20 -120)"/>
+    <ellipse cx="-22" cy="-6" rx="19" ry="10" fill="${C.fur}"/><ellipse cx="22" cy="-6" rx="19" ry="10" fill="${C.fur}"/>
+    <ellipse cx="0" cy="-34" rx="36" ry="32" fill="${C.fur}"/>
+    <path d="M-34 -28 Q0 -14 34 -28 L31 -12 Q0 4 -31 -12Z" fill="${C.mint}"/>
+    <path d="M-32 -48 Q-52 -52 -54 -68" fill="none" stroke-width="15"/><path d="M32 -48 Q52 -52 54 -68" fill="none" stroke-width="15"/>
+    <path d="M-32 -48 Q-52 -52 -54 -68" fill="none" stroke="${C.fur}" stroke-width="8"/><path d="M32 -48 Q52 -52 54 -68" fill="none" stroke="${C.fur}" stroke-width="8"/>
+    <ellipse cx="0" cy="-88" rx="44" ry="37" fill="${C.fur}"/>
+    <path d="M-42 -100 Q0 -120 42 -100 L41 -113 Q0 -133 -38 -113Z" fill="${C.orange}"/>
+  </g>
+  <ellipse cx="-27" cy="-76" rx="8" ry="5" fill="${C.blush}"/><ellipse cx="27" cy="-76" rx="8" ry="5" fill="${C.blush}"/>
+  ${mood === 'full' || mood === 'wet'
+    ? `<path d="M-22 -87 l10 5 M-22 -79 l10 -4 M22 -87 l-10 5 M22 -79 l-10 -4" stroke="${C.ink}" stroke-width="4" stroke-linecap="round"/>`
+    : `<circle cx="-16" cy="-85" r="5.5" fill="${C.ink}"/><circle cx="16" cy="-85" r="5.5" fill="${C.ink}"/><circle cx="-14" cy="-87" r="2" fill="#fff"/><circle cx="18" cy="-87" r="2" fill="#fff"/>`}
+  <path d="M-4 -77 h8 l-4 5z" fill="${C.red}"/>
+  <path d="${mood === 'full' ? 'M-8 -65 Q0 -71 8 -65' : 'M-9 -70 Q0 -58 9 -70'}" fill="none" stroke="${C.ink}" stroke-width="3.5" stroke-linecap="round"/>`;
+
+  const turtle = () => `
+  <g stroke="${C.ink}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+    <ellipse cx="-32" cy="-9" rx="14" ry="10" fill="#8fd06a"/><ellipse cx="28" cy="-9" rx="14" ry="10" fill="#8fd06a"/>
+    <path d="M46 -22 Q58 -30 58 -48" fill="none" stroke-width="26"/><path d="M46 -22 Q58 -30 58 -48" fill="none" stroke="#8fd06a" stroke-width="18"/>
+    <path d="M-58 -16 Q-56 -76 0 -76 Q56 -76 56 -16Z" fill="${C.leaf}"/>
+    <path d="M-18 -74 L-26 -44 L-52 -34 M18 -74 L26 -44 L52 -34 M-26 -44 H26 M-26 -44 L-16 -17 M26 -44 L16 -17" fill="none" stroke="#237a32"/>
+    <circle cx="66" cy="-62" r="22" fill="#8fd06a"/>
+    <path d="M46 -70 Q66 -86 87 -70 L86 -79 Q66 -95 48 -80Z" fill="${C.mint}"/>
+  </g>
+  <circle cx="73" cy="-62" r="4.5" fill="${C.ink}"/><path d="M68 -52 Q76 -47 82 -53" fill="none" stroke="${C.ink}" stroke-width="3.5" stroke-linecap="round"/>`;
+
+  // 당근은 줄에 매달려 있어서 위 끝이 (0,0)
+  const carrot = () => `
+  <g stroke="${C.ink}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M-2 6 Q-18 -8 -14 -20 Q-2 -14 0 2 Q0 -16 6 -26 Q14 -14 5 4 Q14 -12 24 -10 Q20 2 4 8Z" fill="${C.leaf}"/>
+    <path d="M-17 10 Q0 -2 18 10 Q20 36 2 66 Q-1 69 -4 65 Q-20 34 -17 10Z" fill="${C.orange}"/>
+    <path d="M-14 24 h11 M15 32 h-11 M-10 42 h9" fill="none" stroke="#b95a10" stroke-width="3"/>
+  </g>`;
+  /* 1단계 모형을 옆에서 본 그림: 받침판 위에 모터가 누워 있고, 허브가 몸이 되어 엉덩이 축에서 일어난다.
+     h가 0이면 누움, 1이면 일어남(80도). 엉덩이 축이 (0,0). */
+  const leo = (h = 0) => `
+    <g stroke="${C.ink}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M10 -4 Q92 -96 150 -30 Q168 14 110 26" fill="none" stroke-width="13"/><path d="M10 -4 Q92 -96 150 -30 Q168 14 110 26" fill="none" stroke="#fff" stroke-width="6"/>
+      <rect x="-204" y="30" width="408" height="25" rx="5" fill="${C.yellow}"/>
+      <g fill="#c99a00" stroke="none">${Array.from({ length: 12 }, (_, i) => `<circle cx="${-187 + i * 34}" cy="43" r="6"/>`).join('')}</g>
+      <rect x="-190" y="-16" width="142" height="46" rx="6" fill="${C.azure}"/><path d="M-48 -16 H24 V30 H-48Z" fill="#fff"/>
+      <rect x="112" y="6" width="42" height="24" rx="5" fill="#a274c9"/><circle cx="172" cy="8" r="23" fill="#3a4157"/><circle cx="172" cy="8" r="8" fill="#fff"/>
+      <g transform="rotate(${(h * 80).toFixed(1)})">
+        <path d="M0 0 L-34 -30 H-150" fill="none" stroke-width="21"/><path d="M0 0 L-34 -30 H-150" fill="none" stroke="#3a4157" stroke-width="13"/>
+        <path d="M-84 -58 L-52 -104 L-14 -88" fill="none" stroke-width="20"/><path d="M-84 -58 L-52 -104 L-14 -88" fill="none" stroke="#3a4157" stroke-width="12"/>
+        <rect x="-186" y="-92" width="152" height="54" rx="7" fill="${C.yellow}"/><rect x="-186" y="-106" width="152" height="20" rx="6" fill="#fff"/>
+        <circle cx="-196" cy="-112" r="17" fill="#fff"/><circle cx="-193" cy="-116" r="6" fill="${C.ink}" stroke="none"/><path d="M-214 -134 L-184 -140" stroke-width="7"/>
+      </g>
+      <circle r="17" fill="${C.azure}"/><circle r="5" fill="${C.ink}" stroke="none"/>
+    </g>`;
+  /* 손에 쥐고 누르는 터치 센서(스파이크 프라임의 힘 센서) */
+  const touchSensor = (down) => `
+    <g stroke="${C.ink}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+      <rect x="-34" y="${down ? -46 : -58}" width="68" height="40" rx="9" fill="#3a4157"/>
+      <rect x="-46" y="-30" width="92" height="58" rx="10" fill="#fff"/><rect x="-46" y="4" width="92" height="24" rx="8" fill="${C.azure}"/>
+      <path d="M0 28 Q4 60 40 58" fill="none" stroke-width="9"/>
+    </g>`;
+
+  const moon = (r) => `<circle r="${r}" fill="${C.moon}"/><g fill="${C.crater}"><circle cx="${-r * 0.36}" cy="${-r * 0.05}" r="${r * 0.17}"/><circle cx="${r * 0.3}" cy="${r * 0.36}" r="${r * 0.22}"/><circle cx="${r * 0.28}" cy="${-r * 0.42}" r="${r * 0.12}"/><circle cx="${-r * 0.2}" cy="${r * 0.58}" r="${r * 0.1}"/></g>`;
+
+  const backdrop = () => `
+    <rect width="1000" height="540" fill="${C.night}"/>${twinkles}
+    <g transform="translate(880 105)">${moon(52)}</g>
+    <path d="M0 452 Q250 392 500 402 T1000 436 V540 H0Z" fill="${C.hill}"/>
+    <g fill="${C.shade}"><ellipse cx="120" cy="490" rx="58" ry="14"/><ellipse cx="452" cy="512" rx="74" ry="14"/><ellipse cx="700" cy="452" rx="40" ry="9"/><ellipse cx="905" cy="500" rx="56" ry="13"/></g>`;
+
+  /* 반 전체 목표: 언덕에서 달까지 별 징검다리를 건너간다. p가 0이면 출발, 1이면 달. */
+  const trip = (p) => { const u = 1 - p; return [u * u * 120 + 2 * u * p * 420 + p * p * 806, u * u * 446 + 2 * u * p * 470 + p * p * 196]; };
+  const tripScene = () => `
+    <rect width="1000" height="540" fill="${C.night}"/>${twinkles}
+    <path d="M0 440 Q140 412 280 470 Q340 500 380 540 H0Z" fill="${C.hill}"/>
+    <g transform="translate(870 270)">${moon(104)}</g>
+    ${Array.from({ length: 19 }, (_, i) => { const [x, y] = trip((i + 1) / 20); return `<g transform="translate(${x.toFixed(1)} ${(y + 10).toFixed(1)})" class="step" id="step${i + 1}"><ellipse rx="17" ry="6" fill="#4a5a99"/></g>`; }).join('')}`;
+
+  /* 2단계 모형(앞모습): 누운 허브 위에 선 댄서. leg는 다리 모터, arm은 팔 모터가 돈 바퀴 수. 받침 가운데가 (0,0). */
+  const dancer = (leg = 0, arm = 0) => {
+    const sway = Math.sin(leg * 2 * Math.PI) * 26, a = arm * 360, B = 'stroke-width="24"', hip = [sway, -150];
+    const beam = (x1, y1, x2, y2, c, w = 14) => `<path d="M${x1} ${y1} L${x2} ${y2}" stroke-width="${w + 8}"/><path d="M${x1} ${y1} L${x2} ${y2}" stroke="${c}" stroke-width="${w}"/>`;
+    const hand = (side) => `<g transform="translate(${side * 34} -80) rotate(${(side * a + side * 62).toFixed(1)})">${beam(0, 0, 0, -44, '#a2377f', 18)}${beam(0, -44, side * 12, -66, '#3a4157', 10)}<rect x="${side * 16 - 14}" y="-104" width="28" height="40" rx="5" fill="${C.yellow}"/></g>`;
+    return `
+    <g stroke="${C.ink}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" fill="none">
+      <rect x="-104" y="-52" width="208" height="52" rx="8" fill="${C.yellow}"/><rect x="-104" y="-66" width="208" height="20" rx="6" fill="#fff"/>
+      <rect x="92" y="-112" width="92" height="46" rx="7" fill="${C.azure}"/><circle cx="104" cy="-89" r="19" fill="#fff"/>${beam(104 + 12 * Math.cos(leg * 6.283), -89 + 12 * Math.sin(leg * 6.283), 44 + sway * 0.5, -96, '#3a4157', 6)}
+      ${beam(-10 + hip[0], hip[1], -62, -14, C.azure)}${beam(10 + hip[0], hip[1], 58, -14, C.azure)}
+      <rect x="-94" y="-20" width="62" height="28" rx="5" fill="#1f5fc0"/><rect x="30" y="-20" width="62" height="28" rx="5" fill="#1f5fc0"/>
+      <g transform="translate(${hip[0].toFixed(1)} ${hip[1]}) rotate(${(sway * 0.35).toFixed(1)})">
+        <rect x="-26" y="-14" width="52" height="24" rx="6" fill="#8c98b8"/><rect x="-22" y="-62" width="44" height="52" rx="5" fill="${C.azure}"/><rect x="-24" y="-108" width="48" height="50" rx="5" fill="#fff"/>
+        ${hand(-1)}${hand(1)}
+        <rect x="-27" y="-164" width="54" height="54" rx="10" fill="#fff"/><rect x="-17" y="-154" width="34" height="34" rx="8" fill="#20242f"/><circle cx="0" cy="-137" r="9" fill="#8fa3c9"/>
+      </g>
+    </g>`;
+  };
+  const RED = '#e8453c', BLUE = '#1f6fd6';
+  /* 색 카드 */
+  const card = (color, text) => `<g stroke="${C.ink}" stroke-width="5" stroke-linejoin="round"><rect x="-62" y="-84" width="124" height="168" rx="14" fill="#fff"/><rect x="-46" y="-68" width="92" height="96" rx="8" fill="${color}"/></g><text x="0" y="68" text-anchor="middle" font-size="38" font-family="Jua, NanumSquareRound, sans-serif" fill="${C.ink}">${text}</text>`;
+
+  /* 5x5 불빛 그림(허브 화면). on은 0과 1 스물다섯 개 */
+  const lights = (on, size = 12, fill = C.yellow, off = '') => on.map((v, i) => (v || off ? `<rect x="${((i % 5) - 2.5) * size + size * 0.08}" y="${(Math.floor(i / 5) - 2.5) * size + size * 0.08}" width="${size * 0.84}" height="${size * 0.84}" rx="${size * 0.2}" fill="${v ? fill : off}"/>` : '')).join('');
+  /* 3단계 모형: 허리에 차는 허브. on은 화면에 켜진 그림 */
+  const clipHub = (on = Array(25).fill(0)) => `
+    <g stroke="${C.ink}" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M-62 -70 Q-104 -60 -100 10 Q-98 60 -62 64" fill="none" stroke-width="24"/><path d="M-62 -70 Q-104 -60 -100 10 Q-98 60 -62 64" fill="none" stroke="${C.azure}" stroke-width="14"/>
+      <path d="M62 -70 Q104 -60 100 10 Q98 60 62 64" fill="none" stroke-width="24"/><path d="M62 -70 Q104 -60 100 10 Q98 60 62 64" fill="none" stroke="${C.azure}" stroke-width="14"/>
+      <rect x="-72" y="-106" width="144" height="212" rx="16" fill="${C.yellow}"/><rect x="-60" y="-98" width="120" height="196" rx="12" fill="#fff"/><circle cx="0" cy="66" r="17" fill="${C.azure}"/>
+    </g><g transform="translate(0 -26)">${lights(on, 20, '#f2a900', '#e4e9f2')}</g>`;
+
+  /* 4단계 모형(옆모습): 받침대 위의 브리키. down이 1이면 내려간 자세. 받침 가운데 아래가 (0,0) */
+  const pushup = (down = 0) => {
+    const y = -118 - 52 * (1 - down);
+    return `
+    <g stroke="${C.ink}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" fill="none">
+      <path d="M-128 0 V-70 M-128 0 H-60 M-60 0 V-70 M128 0 V-70 M128 0 H60 M60 0 V-70" stroke-width="19"/><path d="M-128 0 V-70 M-128 0 H-60 M-60 0 V-70 M128 0 V-70 M128 0 H60 M60 0 V-70" stroke="#a2377f" stroke-width="11"/>
+      <rect x="-44" y="-62" width="92" height="40" rx="6" fill="${C.azure}"/><circle cx="-44" cy="-42" r="19" fill="#fff"/><path d="M-44 -42 L${(-44 + 14 * Math.cos(down * 3.14)).toFixed(1)} ${(-42 - 14 * Math.sin(down * 3.14 + 1.57)).toFixed(1)}" stroke-width="7"/>
+      <rect x="-158" y="-86" width="316" height="22" rx="5" fill="${C.yellow}"/><path d="M-78 -86 V${y + 14}" stroke-width="12"/><path d="M-78 -86 V${y + 14}" stroke="${C.yellow}" stroke-width="6"/>
+      <path d="M-84 ${y + 8} Q-128 ${y + 10} -118 -92" stroke-width="17"/><path d="M-84 ${y + 8} Q-128 ${y + 10} -118 -92" stroke="#8c98b8" stroke-width="9"/>
+      <path d="M46 ${y + 18} L118 -98" stroke-width="17"/><path d="M46 ${y + 18} L118 -98" stroke="#8c98b8" stroke-width="9"/><rect x="108" y="-122" width="24" height="36" rx="4" fill="#a2377f"/>
+      <path d="M-92 ${y} L52 ${y + 18}" stroke-width="34"/><path d="M-92 ${y} L52 ${y + 18}" stroke="#3a4157" stroke-width="26"/>
+      <circle cx="-122" cy="${y - 10}" r="27" fill="#3a4157"/><circle cx="-134" cy="${y - 18}" r="15" fill="#fff"/><circle cx="-112" cy="${y - 20}" r="15" fill="#fff"/><circle cx="-137" cy="${y - 16}" r="5" fill="${C.ink}" stroke="none"/><circle cx="-115" cy="${y - 18}" r="5" fill="${C.ink}" stroke="none"/>
+    </g>`;
+  };
+  /* 5단계 모형: 달리는 브리키. turn은 모터가 돈 바퀴 수. 받침 가운데 아래가 (0,0) */
+  const runner = (turn = 0) => {
+    const w = turn * 2 * Math.PI, foot = (k) => { const a = w + k * Math.PI; return [Math.cos(a) * 30, -70 - Math.max(0, Math.sin(a)) * 34]; }, leg = (k, c) => { const [x, y] = foot(k); return `<path d="M0 -168 L${(x * 0.5 + 24).toFixed(1)} ${((y - 168) / 2).toFixed(1)} L${x.toFixed(1)} ${y.toFixed(1)}" stroke-width="19"/><path d="M0 -168 L${(x * 0.5 + 24).toFixed(1)} ${((y - 168) / 2).toFixed(1)} L${x.toFixed(1)} ${y.toFixed(1)}" stroke="${c}" stroke-width="11"/><rect x="${(x - 16).toFixed(1)}" y="${(y - 6).toFixed(1)}" width="46" height="18" rx="4" fill="#a2377f"/>`; };
+    const arm = Math.sin(w) * 30;
+    return `
+    <g stroke="${C.ink}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" fill="none">
+      <rect x="-112" y="-52" width="196" height="52" rx="7" fill="${C.azure}"/><rect x="-92" y="-38" width="156" height="24" rx="4" fill="#dff1f9"/><rect x="84" y="-62" width="74" height="62" rx="8" fill="${C.yellow}"/><rect x="84" y="-76" width="74" height="18" rx="5" fill="#fff"/>
+      <path d="M-56 -52 V-196 H-14" stroke-width="19"/><path d="M-56 -52 V-196 H-14" stroke="#3a4157" stroke-width="11"/>
+      ${leg(1, '#3f8fb5')}
+      <path d="M0 -168 V-262" stroke-width="36"/><path d="M0 -168 V-262" stroke="#3a4157" stroke-width="28"/>
+      ${leg(0, C.azure)}
+      <path d="M0 -238 L${(-34 - arm * 0.4).toFixed(1)} ${(-214 + arm).toFixed(1)} M0 -238 L${(36 - arm * 0.4).toFixed(1)} ${(-214 - arm).toFixed(1)}" stroke-width="15"/><path d="M0 -238 L${(-34 - arm * 0.4).toFixed(1)} ${(-214 + arm).toFixed(1)} M0 -238 L${(36 - arm * 0.4).toFixed(1)} ${(-214 - arm).toFixed(1)}" stroke="#8c98b8" stroke-width="8"/>
+      <circle cx="4" cy="-284" r="27" fill="#3a4157"/><circle cx="0" cy="-290" r="15" fill="#fff"/><circle cx="22" cy="-290" r="15" fill="#fff"/><circle cx="4" cy="-290" r="5" fill="${C.ink}" stroke="none"/><circle cx="26" cy="-290" r="5" fill="${C.ink}" stroke="none"/>
+    </g>`;
+  };
+  const distanceEye = () => `<g stroke="${C.ink}" stroke-width="4" stroke-linejoin="round"><rect x="-62" y="-28" width="124" height="56" rx="12" fill="#fff"/><circle cx="-30" cy="0" r="17" fill="#20242f"/><circle cx="30" cy="0" r="17" fill="#20242f"/><circle cx="-30" cy="0" r="6" fill="#8fa3c9"/><circle cx="30" cy="0" r="6" fill="#8fa3c9"/></g>`;
+
+  // ---------- 달나라 배경 ----------
+  const moonland = (extra = '') => `
+    <rect width="1000" height="540" fill="${C.night}"/>${twinkles}
+    <g transform="translate(905 92)"><circle r="46" fill="#4fa8ee"/><path d="M-30 -22 Q-8 -40 8 -20 Q-4 -2 -26 -2Z M8 6 Q32 0 34 20 Q14 40 4 24Z M-22 18 Q-10 14 -8 32 Q-20 34 -22 18Z" fill="#8fd06a"/></g>
+    <path d="M0 440 Q260 396 520 404 T1000 430 V540 H0Z" fill="${C.moon}"/><g fill="${C.crater}"><ellipse cx="130" cy="492" rx="58" ry="14"/><ellipse cx="470" cy="514" rx="72" ry="13"/><ellipse cx="905" cy="498" rx="54" ry="12"/></g>${extra}`;
+  const lantern = (c) => `<g stroke="${C.ink}" stroke-width="3.5"><path d="M0 -34 V-22" fill="none"/><ellipse rx="21" ry="24" fill="${c}"/><path d="M-12 -21 H12 M-12 21 H12" fill="none"/></g>`;
+  const riceCake = (c = '#fff') => `<g stroke="${C.ink}" stroke-width="3.5"><ellipse rx="25" ry="14" fill="${c}"/><path d="M-12 -3 Q0 -9 12 -3" fill="none" stroke="#f3b6bf"/></g>`;
+  const mortar = () => `<g stroke="${C.ink}" stroke-width="5" stroke-linejoin="round"><path d="M-74 -92 H74 Q70 -34 34 -26 L48 0 H-48 L-34 -26 Q-70 -34 -74 -92Z" fill="#a9744a"/><ellipse cx="0" cy="-92" rx="74" ry="20" fill="#7d5231"/><ellipse cx="0" cy="-90" rx="52" ry="13" fill="#fff"/></g>`;
+  const mallet = () => `<g stroke="${C.ink}" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M0 0 H150" stroke-width="18"/><path d="M0 0 H150" stroke="#d6a26b" stroke-width="9"/><rect x="132" y="-34" width="44" height="84" rx="9" fill="#c98a52"/></g>`;
+  const house = (c) => `<g stroke="${C.ink}" stroke-width="4" stroke-linejoin="round"><rect x="-34" y="-46" width="68" height="46" fill="#fff"/><path d="M-46 -44 L0 -86 L46 -44Z" fill="${c}"/><rect x="-10" y="-28" width="20" height="28" fill="#a9744a"/></g>`;
+  const bundle = () => `<g stroke="${C.ink}" stroke-width="4" stroke-linejoin="round"><path d="M-26 4 Q-34 -34 0 -34 Q34 -34 26 4 Q0 16 -26 4Z" fill="${C.red}"/><path d="M-10 -34 Q-20 -52 0 -42 Q20 -52 10 -34" fill="${C.red}"/></g>`;
+
+  root.Fitness = { C, star, rabbit, turtle, carrot, leo, touchSensor, moon, backdrop, trip, tripScene, dancer, card, RED, BLUE, lights, clipHub, pushup, runner, distanceEye, moonland, lantern, riceCake, mortar, mallet, house, bundle };
+})(typeof window === 'undefined' ? module.exports : window);
+</script>
+<script>
+/* 1단계 달토끼 윗몸일으키기. 모형: 트레이너 레오(모터 B와 F, 80도), 손에 쥐는 터치 센서 D.
+   아이들이 코딩하는 것: 레오를 몇 번 움직일지(당근), 터치 센서를 누르는 만큼 힘을 키우고 그 힘으로 움직이기(달까지). */
+(function () {
+  const S = window.Starlab, { C, star, rabbit, carrot, leo, touchSensor, moon, backdrop, trip, tripScene } = Fitness;
+  const { block, blank, wrap, number, button, line, at, hud } = S, $ = (id) => document.getElementById(id);
+  const UP = 80, GROUND = 440, TURN = 20; // TURN: 한 친구의 차례(초). 처음 누른 때부터 잰다
+  const set = { order: 6, count: 4, gain: 5 };
+
+  // ---------- 반 전체 목표: 모형과 아이를 구별하지 않고 모두 더한다 ----------
+  const group = S.load('fitness/1', { total: 0, goal: 100 }); set.goal = group.goal;
+  const arrived = () => group.total >= group.goal;
+  function goalShow() {
+    S.save('fitness/1', group);
+    $('classText').textContent = arrived() ? `우리 반 ${group.total}번, 달에 도착!` : `우리 반 목표 ${group.total} / ${group.goal}번`;
+    $('track').firstElementChild.style.width = Math.min(100, (group.total / group.goal) * 100) + '%';
+  }
+
+  const stage = {
+    key: 'leo', title: '1단계<br>달토끼 윗몸일으키기', figure: leo, backdrop, motors: [1, 5], backName: '단계 고르기', back: () => window.FitnessStages(),
+    model: { motors: [{ port: 1, sign: -1 }, { port: 5, sign: 1 }], touch: 3 }, warm: Program.repeat(2, Program.sitUp(20, UP)),
+    tip: '레오를 눕히고 시작해요. 터치 센서 코드라면 센서를 톡톡 눌러요.',
+  };
+  const open = () => S.prepare(stage, menu);
+  const NOCODE = '우리 코드가 레오를 움직여야 해요!';
+
+  function menu() {
+    S.link.counter.reset(); S.settle();
+    S.show({ frame() { at('hero', 500, GROUND - S.follow() * 220); } });
+    S.draw(backdrop() + `<ellipse cx="500" cy="${GROUND}" rx="62" ry="13" fill="${C.shade}"/><g id="hero">${rabbit()}</g>`);
+    hud('무엇을 할까요?');
+    S.cards([
+      { name: '당근 딱 맞게', sub: '첫 코딩: 몇 번 반복할까요?', note: '1번 프로그램', open: carrots, pic: `<g transform="translate(-34 -34)">${carrot()}</g><g transform="translate(14 -34)">${carrot()}</g><g transform="translate(60 -34)">${carrot()}</g>` },
+      { name: '다 같이 달까지', sub: '터치 센서를 빨리 눌러요', note: arrived() ? '달에 도착했어요!' : `${group.goal - group.total}번 남았어요`, open: together, pic: `<g transform="translate(56 -14)">${moon(40)}</g><g fill="#4a5a99"><ellipse cx="-20" cy="44" rx="11" ry="4"/><ellipse cx="6" cy="34" rx="11" ry="4"/></g><g transform="translate(-58 56) scale(.62)">${rabbit()}</g>` },
+    ]);
+    button('단계 고르기', window.FitnessStages, 'go second'); button('몸풀기 다시', () => S.warmUp(stage, menu), 'go second');
+  }
+
+  // ---------- 당근 딱 맞게: 반복하는 수를 코딩한다 ----------
+  function carrots() {
+    const counter = S.link.counter, v = S.link.virtual; counter.reset(); S.settle();
+    const X = 400, TOP = 118; let going = false, over = false, stopAt = null, slide = 0, h = 0;
+    const paint = () => {
+      const left = Math.max(0, set.order - counter.count), full = counter.count > set.order;
+      S.draw(backdrop() + `<path d="M${X - 60} 84 H1000" stroke="${C.sky}" stroke-width="4"/>
+        <g id="line">${Array.from({ length: left }, (_, i) => `<g transform="translate(${X + i * 66} ${TOP})"><path d="M0 -34 V-8" stroke="${C.sky}" stroke-width="3"/>${carrot()}</g>`).join('')}</g>
+        <ellipse cx="${X}" cy="${GROUND}" rx="62" ry="13" fill="${C.shade}"/><g id="hero">${rabbit(full ? 'full' : 'happy')}</g>`);
+      hud(`당근 주문 ${set.order}개<b>${counter.count}</b>`); at('hero', X, GROUND - h * 178);
+    };
+    const judge = () => {
+      over = true; const d = counter.count - set.order, n = Math.abs(d), stars = n === 0 ? 3 : n === 1 ? 2 : 1;
+      const text = d === 0 ? ['딱 맞았어요!', `당근 ${set.order}개를 정확히 먹었어요.`] : d < 0 ? ['당근이 남았어요', `${n}개가 남았어요. 반복하는 수를 ${n} 크게 바꿔 볼까요?`] : ['배가 너무 불러요', `${n}번 더 뛰었어요. 반복하는 수를 ${n} 작게 바꿔 볼까요?`];
+      S.popup(text[0], [text[1]], stars); S.beep(stars === 3 ? [523, 659, 784, 1047] : [523, 587, 659]);
+      S.clear(); button('다시 하기', carrots); button('다른 것 하기', menu, 'go second');
+    };
+    S.show({
+      frame(t) {
+        h = S.follow(); at('hero', X, GROUND - h * 178); slide *= 0.8; at('line', slide, 0);
+        if (going && !over && counter.count && ((stopAt && t - stopAt > 700) || (counter.lastMove && t - counter.lastMove > 3000))) judge();
+      },
+      rep() {
+        if (!going || over) return; if (!S.codeOk()) { counter.count--; return hud(`${NOCODE}<b>${counter.count}</b>`); }
+        slide = counter.count <= set.order ? 66 : 0; S.beep(counter.count <= set.order ? [660, 880] : [220], 0.07); paint(); at('line', slide, 0);
+      },
+      program(running, t) { stopAt = running ? null : t; },
+    });
+    paint();
+    const start = () => { counter.reset(); going = true; stopAt = null; paint(); };
+    S.side('당근 주문', number(set, 'order', 2, 12, 1, () => { if (!going) paint(); }));
+    if (v) {
+      S.code([block('hat', '프로그램이 시작될 때'), blank(), blank(), wrap('loop', [number(set, 'count', 1, 15), '번 반복하기'], blank(), blank())]);
+      button('시작', (e) => { S.clear(); start(); S.link.hub.run(Program.repeat(set.count, Program.sitUp(20, UP))); });
+    } else { line('레오를 눕혀 주세요. 반복하는 수는 스파이크 앱에서 우리가 정해요.'); button('준비됐어요', () => { S.clear(); start(); line('허브에서 우리가 만든 1번 프로그램을 시작해요!'); }); }
+    button('그만하기', menu, 'link');
+  }
+
+  // ---------- 다 같이 달까지: 누르는 빠르기가 힘이 되게 코딩한다 ----------
+  let seat = null; // 토끼가 지금 서 있는 곳(부드럽게 옮긴다)
+  function tripBoard(jump) {
+    S.draw(tripScene() + `<g id="hero">${rabbit()}</g>`); if (jump) seat = null;
+    return (h) => {
+      const p = Math.min(1, group.total / group.goal), [x, y] = trip(p); seat = seat ? [seat[0] + (x - seat[0]) * 0.15, seat[1] + (y - seat[1]) * 0.15] : [x, y];
+      at('hero', seat[0], seat[1] - h * 62, `scale(${(0.78 - 0.16 * p).toFixed(2)})`);
+      for (let i = 1; i < 20; i++) { const e = $('step' + i); if (e) e.firstElementChild.setAttribute('fill', p >= i / 20 ? C.yellow : '#4a5a99'); }
+    };
+  }
+  function together() {
+    if (arrived()) return party();
+    const { counter, touch, virtual, hub } = S.link; counter.reset(); touch.reset(); S.settle(); goalShow();
+    let going = false, over = false, t0 = null, mine = 0, shown = null, scold = 0;
+    const move = tripBoard(); move(0);
+    $('scene').insertAdjacentHTML('beforeend', `<g transform="translate(440 482)"><rect width="330" height="32" rx="16" fill="#fff" stroke="${C.ink}" stroke-width="4"/><rect id="tempo" x="4" y="4" width="0" height="24" rx="12" fill="${C.orange}"/></g><g id="hand" transform="translate(396 508) scale(.6)"></g>`);
+    const hand = (d) => { const e = $('hand'); if (e && e.dataset.d !== String(d)) { e.dataset.d = d; e.innerHTML = touchSensor(d); } }; hand(false);
+    const score = () => `<b>${group.total} / ${group.goal}</b>`;
+    const label = (t) => { const left = t0 === null ? TURN : Math.max(0, Math.ceil(TURN - (t - t0) / 1000)); if (left === shown && t) return; shown = left; hud(`다 같이 달까지${going ? ` (${left}초)` : ''}${score()}`); };
+    const hint = (text, t) => { hud(text + score()); scold = t + 1500; shown = null; };
+    const end = () => {
+      over = true; if (virtual && hub) hub.stop();
+      if (arrived()) return party();
+      S.beep([523, 659, 784]);
+      S.popup(mine ? `달에 ${mine}걸음 가까워졌어요!` : '아직 못 뛰었어요', [mine ? `달까지 ${group.goal - group.total}번 남았어요.` : '터치 센서를 톡톡톡 눌러 볼까요?']);
+      S.clear();
+      if (virtual) button('다음 친구', together);
+      else { const next = () => S.prepare(stage, together); next.lost = open; button('다음 친구 모형 연결하기', () => S.connect(next)); button('같은 모형으로 또 하기', together, 'go second'); line('다음 친구는 스파이크 앱에서 허브 연결을 끊고 나와요.', 'small'); }
+      button('다른 것 하기', menu, 'go second');
+    };
+    const me = {
+      goal: true,
+      frame(t) {
+        move(S.follow()); hand(Object.values(touch.down).some(Boolean));
+        const bar = $('tempo'); if (bar) bar.setAttribute('width', Math.min(322, (touch.rate(t) / 7) * 322).toFixed(0));
+        if (!going || over) return; if (t > scold) label(t);
+        if (t0 !== null && (t - t0 > TURN * 1000 || (t - counter.lastMove > 5000 && t - t0 > 5000 && !touch.times.length))) end();
+      },
+      tap(t) { if (going && !over && t0 === null) t0 = t; },
+      rep(t) {
+        if (!going || over || arrived()) return;
+        if (!S.codeOk()) return hint(NOCODE, t);
+        if (!touch.spend()) return hint('터치 센서를 눌러야 힘이 나요!', t);
+        mine++; group.total++; goalShow(); S.beep([660, 880], 0.07); shown = null; label(t);
+        if (arrived()) setTimeout(() => { if (!over && S.isView(me)) end(); }, 700);
+      },
+    };
+    S.show(me); goalShow(); label();
+    const start = () => { counter.reset(); touch.reset(); going = true; shown = null; };
+    set.goal = group.goal;
+    const goal = S.side('우리 반 목표', number(set, 'goal', Math.max(20, Math.floor(group.total / 10) * 10 + 10), 500, 10, () => { group.goal = set.goal; goalShow(); shown = null; label(); }));
+    if (virtual) {
+      S.code([block('hat', 'D 눌림 일 때'), block('box', '힘 을(를)', number(set, 'gain', 5, 20, 5), '만큼 바꾸기')],
+        [block('hat', '프로그램이 시작될 때'), block('box', '힘 을(를) 0 로 정하기'), wrap('loop', ['무한 반복하기'], wrap('loop', ['만약 힘 > 0 라면'], blank(), blank(), blank(), blank()))]);
+      const key = document.createElement('button'); key.type = 'button'; key.className = 'hubkey touch'; key.innerHTML = '터치<br>센서'; key.disabled = true;
+      const press = (d) => (e) => { e.preventDefault(); if (going && !over) hub.setTouch(d); else if (!d) hub.setTouch(false); };
+      key.onpointerdown = press(true); key.onpointerup = key.onpointercancel = key.onpointerleave = press(false);
+      key.onkeydown = (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) press(true)(e); }; key.onkeyup = (e) => { if (e.key === ' ' || e.key === 'Enter') press(false)(e); };
+      const box = S.side(); const g = button('시작', () => { g.remove(); goal.remove(); key.disabled = false; start(); hub.runPower(set.gain, UP); key.focus(); }, 'go', box); box.append(key);
+      line('시작을 누르고 터치 센서를 빨리 톡톡톡 눌러요. 빨리 누를수록 레오가 빨라져요.', 'small');
+    } else {
+      line('레오를 눕혀 주세요. 터치 센서는 손에 쥐어요.');
+      if (!S.link.forces.size) line('허브에 터치 센서가 안 보여요. D 자리에 줄을 꽂아 주세요.', 'small');
+      button('준비됐어요', () => { S.clear(); start(); line(`우리가 만든 2번 프로그램을 시작하고 터치 센서를 빨리 톡톡톡! 첫 번째 누름부터 ${TURN}초예요.`); button('차례 마치기', end, 'go second'); });
+    }
+    if (group.total) { const b = button('0부터 새로 시작', () => { if (b.dataset.sure) { group.total = 0; seat = null; goalShow(); together(); } else { b.dataset.sure = 1; b.textContent = '정말 0부터 할까요?'; } }, 'go second'); }
+    button('그만하기', menu, 'link');
+  }
+  function party() {
+    if (S.link.virtual && S.link.hub) S.link.hub.stop();
+    const move = tripBoard(true);
+    S.show({ goal: true, frame(t) { move(Math.abs(Math.sin(t / 260)) * 0.8); [0, 1, 2, 3, 4, 5].forEach((i) => { const a = t / 900 + i; at('conf' + i, 640 + 207 * Math.cos(a) + (i % 2) * 120, 230 + 150 * Math.sin(a * 1.3), `rotate(${((t / 12) + i * 60) % 360})`); }); } });
+    $('scene').insertAdjacentHTML('beforeend', [0, 1, 2, 3, 4, 5].map((i) => `<g id="conf${i}">${star(20)}</g>`).join('')); goalShow();
+    hud(`우리 반이 함께<br>달에 도착했어요!<b>${group.total}번</b>`); S.beep([523, 659, 784, 1047, 1319], 0.14);
+    button('한 번 더 달까지', () => { group.total = 0; seat = null; goalShow(); together(); });
+    button('다른 것 하기', menu, 'go second');
+  }
+
+  window.FitnessStage1 = { name: '달토끼 윗몸일으키기', sub: '트레이너 레오', open, pic: `<g transform="translate(6 22) scale(.44)">${leo(0.55)}</g>`, note: () => (arrived() ? '달에 도착했어요!' : `우리 반 ${group.total} / ${group.goal}번`) };
+})();
+</script>
+<script>
+/* 2~5단계의 둘째 시간: 반 전체가 한 목표를 향해 차례로 하는 게임. 단계마다 그림과 세는 방법만 다르다.
+   모형이나 아이를 구별하지 않고 모두 더한다. 개인 순위는 없다. */
+(function () {
+  const S = window.Starlab, { C, star } = Fitness, { button, line, hud, number } = S, $ = (id) => document.getElementById(id);
+
+  /* o = { id, stage, menu, title, unit, goal:[처음, 최소, 최대, 간격], seconds, ready:[안내], run, zero, noCode,
+          scene(), start(me)?, frame(me, t), on:{ turn, near, card, jump, light }(me, 값, t), extra(me)?, practice(me) -> { parts, go }, won:[두 줄], party(t)? } */
+  window.FitnessTogether = function (o) {
+    const [first, min, max, step] = o.goal, group = S.load('fitness/' + o.id, { total: 0, goal: first }), set = { goal: group.goal };
+    const arrived = () => group.total >= group.goal, p = () => Math.min(1, group.total / group.goal);
+    function goalShow() {
+      S.save('fitness/' + o.id, group);
+      $('classText').textContent = arrived() ? `우리 반 ${group.total}${o.unit}, 목표를 이루었어요!` : `우리 반 목표 ${group.total} / ${group.goal}${o.unit}`;
+      $('track').firstElementChild.style.width = p() * 100 + '%';
+    }
+    function open() {
+      if (arrived()) return party();
+      const { virtual, hub } = S.link; let shown = null, quiet = 0, control = null;
+      const score = () => `<b>${group.total} / ${group.goal}</b>`;
+      const me = {
+        goal: true, mine: 0, going: false, over: false, t0: null, group, p, virtual, hub,
+        /* 목표에 n을 더한다. 아이의 코드가 돌고 있을 때만 된다. */
+        add(n, t, text) {
+          if (!me.going || me.over || arrived()) return false; if (!(o.codeOk || S.codeOk)()) { me.hint(o.noCode, t); return false; }
+          me.began(t); me.mine += n; group.total = Math.min(group.goal, group.total + n); goalShow(); S.beep(n > 1 ? [660, 880, 1175] : [660, 880], 0.07); shown = null;
+          if (text) me.hint(text, t); if (arrived()) setTimeout(() => { if (!me.over && S.isView(me)) end(); }, 900); return true;
+        },
+        began(t) { if (me.going && me.t0 === null) me.t0 = t; },
+        hint(text, t) { hud(text + score()); quiet = t + 1400; shown = null; },
+        redraw() { shown = null; },
+        frame(t) {
+          o.frame(me, t); if (!me.going || me.over) return;
+          if (t > quiet) label(t); if (me.t0 !== null && t - me.t0 > o.seconds * 1000) end();
+        },
+        nocode(t) { if (me.going && !me.over) me.hint(o.noCode, t); },
+      };
+      for (const k in o.on) me[k] = (v, t) => o.on[k](me, v, t);
+      const label = (t) => {
+        const left = me.t0 === null ? o.seconds : Math.max(0, Math.ceil(o.seconds - (t - me.t0) / 1000)), key = left + (o.extra ? o.extra(me) : '');
+        if (key === shown) return; shown = key; hud(`${o.extra && me.going ? o.extra(me) : o.title}${me.going ? ` (${left}초)` : ''}${score()}`);
+      };
+      const end = () => {
+        me.over = true; if (virtual && hub) hub.stop(); if (arrived()) return party();
+        S.beep([523, 659, 784]); S.popup(me.mine ? `${me.mine}${o.unit} 더했어요!` : '아직 하나도 못 했어요', [me.mine ? `우리 반 목표까지 ${group.goal - group.total}${o.unit} 남았어요.` : o.zero]);
+        S.clear();
+        if (virtual) button('다음 친구', open);
+        else { const next = () => S.prepare(o.stage, open); next.lost = o.home; button('다음 친구 모형 연결하기', () => S.connect(next)); button('같은 모형으로 또 하기', open, 'go second'); line('다음 친구는 스파이크 앱에서 허브 연결을 끊고 나와요.', 'small'); }
+        button('다른 것 하기', o.menu, 'go second');
+      };
+      for (const k in S.link.counters) S.link.counters[k].reset();
+      S.show(me); S.draw(o.scene()); goalShow(); if (o.start) o.start(me); label(0);
+      const start = (t) => { for (const k in S.link.counters) S.link.counters[k].reset(); me.going = true; shown = null; if (o.go) o.go(me, S.now()); };
+      set.goal = group.goal;
+      const goal = S.side('우리 반 목표', number(set, 'goal', Math.max(min, Math.ceil((group.total + 1) / step) * step), max, step, () => { group.goal = set.goal; goalShow(); me.redraw(); label(0); }));
+      if (virtual) {
+        control = o.practice(me); const box = S.side();
+        const g = button('시작', () => { g.remove(); goal.remove(); start(); control.go(); for (const b of control.keys) b.disabled = false; control.keys[0].focus(); }, 'go', box);
+        for (const b of control.keys) { b.disabled = true; box.append(b); } line(control.text, 'small');
+      } else {
+        o.ready.forEach((x, i) => line(x, i ? 'small' : ''));
+        button('준비됐어요', () => { S.clear(); start(); line(o.run); button('차례 마치기', end, 'go second'); });
+      }
+      if (group.total) { const b = button('0부터 새로 시작', () => { if (b.dataset.sure) { group.total = 0; goalShow(); open(); } else { b.dataset.sure = 1; b.textContent = '정말 0부터 할까요?'; } }, 'go second'); }
+      button('그만하기', () => { if (virtual && hub) hub.stop(); o.menu(); }, 'link');
+    }
+    function party() {
+      if (S.link.virtual && S.link.hub) S.link.hub.stop();
+      const me = { party: true, p, group, mine: 0, going: false };
+      S.show({ goal: true, frame(t) { o.frame(me, t); for (let i = 0; i < 6; i++) { const a = t / 900 + i; S.at('conf' + i, 560 + 330 * Math.cos(a), 250 + 170 * Math.sin(a * 1.3), `rotate(${((t / 12) + i * 60) % 360})`); } } });
+      S.draw(o.scene() + [0, 1, 2, 3, 4, 5].map((i) => `<g id="conf${i}">${star(20)}</g>`).join('')); if (o.start) o.start(me); goalShow();
+      hud(`${o.won[0]}<br>${o.won[1]}<b>${group.total}${o.unit}</b>`); S.beep([523, 659, 784, 1047, 1319], 0.14);
+      button('한 번 더 하기', () => { group.total = 0; goalShow(); open(); }); button('다른 것 하기', o.menu, 'go second');
+    }
+    return { open, arrived, group, note: () => (arrived() ? '목표를 이루었어요!' : `우리 반 ${group.total} / ${group.goal}${o.unit}`), left: () => (arrived() ? '목표를 이루었어요!' : `${group.goal - group.total}${o.unit} 남았어요`) };
+  };
+
+  /* 연습할 때 손으로 누르는 단추. on(true)는 누를 때, on(false)는 뗄 때 */
+  window.FitnessKey = function (html, on, color) {
+    const k = document.createElement('button'); k.type = 'button'; k.className = 'hubkey touch'; k.innerHTML = html; if (color) k.style.background = color;
+    let down = false; const go = (d) => (e) => { e.preventDefault(); if (d === down) return; down = d; on(d); };
+    k.onpointerdown = go(true); k.onpointerup = k.onpointercancel = k.onpointerleave = go(false);
+    k.onkeydown = (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) go(true)(e); }; k.onkeyup = (e) => { if (e.key === ' ' || e.key === 'Enter') go(false)(e); };
+    return k;
+  };
+  /* 단계의 첫 화면: 두 가지 활동을 고른다 */
+  window.FitnessMenu = function (stage, scene, frame, items) {
+    if (S.link.virtual && S.link.hub) S.link.hub.stop();
+    S.show({ frame }); S.draw(scene); hud('무엇을 할까요?'); S.cards(items);
+    button('단계 고르기', window.FitnessStages, 'go second'); if (!S.link.virtual && stage.parts.length) button('줄 다시 확인하기', () => S.partCheck(stage, stage.menu), 'go second');
+  };
+})();
+</script>
+<script>
+/* 2단계 달나라 춤 잔치. 모형: 브레이크 댄서(F 다리, D 팔, B 머리에 있는 색 센서).
+   아이들이 코딩하는 것: 다리와 팔을 순서대로 움직이기(춤 순서), 색 카드마다 다른 춤을 추기(춤 잔치). */
+(function () {
+  const S = window.Starlab, { C, dancer, card, RED, BLUE, moonland, lantern, rabbit } = Fitness, { block, blank, wrap, button, line, at, hud, number } = S, $ = (id) => document.getElementById(id);
+  const NAME = { legs: '다리', arms: '팔' }, COLOR = { legs: RED, arms: BLUE }, CARD = { legs: '빨강', arms: '파랑' }, SEEN = { 9: 'legs', 3: 'arms', 4: 'arms' };
+  const stage = {
+    key: 'dancer', title: '2단계<br>달나라 춤 잔치', backName: '단계 고르기', back: () => window.FitnessStages(), backdrop: () => moonland(), figure: (h) => `<g transform="translate(0 96) scale(.95)">${dancer(h * 0.5, h * 0.2)}</g>`,
+    parts: [[5, 'motor', '다리 모터'], [3, 'motor', '팔 모터'], [1, 'color', '머리(색 센서)']], turns: { legs: 5, arms: 3 }, sensors: { card: () => new Motion.CardWatch(SEEN) },
+    model: { axes: { legs: [{ port: 5, sign: 1 }], arms: [{ port: 3, sign: 1 }] }, color: 1 },
+  };
+  const NOCODE = '우리 코드가 움직여야 해요!';
+  const spot = (x = 500, s = 1.1) => `<ellipse cx="${x}" cy="478" rx="${150 * s}" ry="20" fill="${C.crater}"/><g id="dance" transform="translate(${x} 474) scale(${s})"></g>`;
+  let legs = 0, arms = 0, last = ''; // 모터가 돈 만큼 부드럽게 따라가는 그림
+  const pose = (more = 0) => {
+    const c = S.link.counters; if (c.legs) { legs += (c.legs.turns - legs) * 0.5; arms += (c.arms.turns - arms) * 0.5; if (c.legs.turns < legs - 1) legs = c.legs.turns; if (c.arms.turns < arms - 1) arms = c.arms.turns; }
+    const key = (legs + more).toFixed(2) + (arms + more).toFixed(2), e = $('dance'); if (e && (key !== last || !e.innerHTML)) { last = key; e.innerHTML = dancer(legs + more, arms + more); }
+  };
+  const small = (k) => `<g stroke="${C.ink}" stroke-width="4"><rect x="-27" y="-24" width="54" height="48" rx="10" fill="${COLOR[k]}"/></g><text y="9" text-anchor="middle" font-size="25" font-family="Jua, NanumSquareRound, sans-serif" fill="#fff">${NAME[k]}</text>`;
+
+  // ---------- 춤 순서 맞추기 ----------
+  const set = { len: 4 }; let order = null;
+  const newOrder = () => { do { order = Array.from({ length: set.len }, () => (Math.random() < 0.5 ? 'legs' : 'arms')); } while (new Set(order).size < 2); };
+  const mineCode = []; // 연습용 코드에서 아이가 고른 순서
+  function sequence() {
+    if (!order || order.length !== set.len) newOrder();
+    const c = S.link.counters, v = S.link.virtual; for (const k in c) c[k].reset(); legs = arms = 0;
+    let going = false, over = false, stopAt = null, moved = null; const did = [];
+    const paint = () => {
+      const w = set.len > 5 ? 62 : 74, x0 = 880 - w * set.len, row = (list, y, label) => `<text x="${x0 - 46}" y="${y + 9}" text-anchor="end" font-size="26" font-family="Jua, NanumSquareRound, sans-serif" fill="#fff">${label}</text>` + Array.from({ length: set.len }, (_, i) => `<g transform="translate(${x0 + i * w} ${y})">${list[i] ? small(list[i]) : '<rect x="-27" y="-24" width="54" height="48" rx="10" fill="none" stroke="#8fa3d8" stroke-width="3" stroke-dasharray="7 7"/>'}</g>`).join('');
+      S.draw(moonland() + row(order, 60, '춤 순서') + row(did, 128, '우리 춤') + spot(500, 0.98)); last = ''; pose(); hud('춤 순서대로<br>움직여 볼까요?');
+    };
+    const judge = () => {
+      over = true; const same = did.filter((x, i) => x === order[i]).length, right = same === set.len && did.length === set.len, stars = right ? 3 : same >= set.len - 1 ? 2 : 1;
+      const wrong = order.findIndex((x, i) => did[i] !== x);
+      S.popup(right ? '춤이 딱 맞았어요!' : '조금 달라요', [right ? '순서대로 멋지게 추었어요.' : did.length > set.len && wrong < 0 ? `${did.length - set.len}번 더 추었어요. 블록을 빼 볼까요?` : `${wrong + 1}번째 춤을 다시 볼까요?`], stars); S.beep(right ? [523, 659, 784, 1047] : [523, 587, 659]);
+      S.clear(); button('다시 하기', sequence); if (right) button('새 춤 받기', () => { newOrder(); mineCode.length = 0; sequence(); }, 'go second'); button('다른 것 하기', menu, 'go second');
+    };
+    S.show({
+      frame(t) { pose(); if (going && !over && did.length && ((stopAt && t - stopAt > 700) || t - moved > 3000)) judge(); },
+      turn(k, t) { if (!going || over) return; moved = t; did.push(k); S.beep(k === 'legs' ? [440] : [660], 0.08); paint(); },
+      nocode() { if (going && !over) hud(NOCODE); },
+      program(running, t) { stopAt = running ? null : t; },
+    });
+    paint();
+    const start = () => { for (const k in c) c[k].reset(); legs = arms = 0; going = true; stopAt = null; paint(); };
+    S.side('춤 길이', number(set, 'len', 3, 7, 1, () => { if (!going) { newOrder(); mineCode.length = 0; sequence(); } }));
+    if (v) {
+      while (mineCode.length < set.len) mineCode.push('legs'); mineCode.length = set.len;
+      const rows = mineCode.map((_, i) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'swap'; const put = () => { b.textContent = mineCode[i] === 'legs' ? 'F 모터(다리)' : 'D 모터(팔)'; }; b.onclick = () => { mineCode[i] = mineCode[i] === 'legs' ? 'arms' : 'legs'; put(); }; put(); return block('motor', b, '↻ 방향으로 1 회전 만큼 작동하기'); });
+      S.code([block('hat', '프로그램이 시작될 때'), ...rows]); button('시작', () => { S.clear(); start(); S.link.hub.program(...Program.dance([...mineCode])); });
+      line('파란 블록의 모터 이름을 누르면 다리와 팔이 바뀌어요.', 'small');
+    } else { line('모터 블록의 순서는 스파이크 앱에서 우리가 만들어요. 한 번에 1회전씩 움직여요.'); button('준비됐어요', () => { S.clear(); start(); line('허브에서 우리가 만든 1번 프로그램을 시작해요!'); }); }
+    button('새 춤 받기', () => { newOrder(); mineCode.length = 0; sequence(); }, 'go second'); button('그만하기', menu, 'link');
+  }
+
+  // ---------- 다 같이 춤 잔치 ----------
+  const N = 14, spotOf = (i) => { const u = i / (N - 1); return [70 + u * 760, 226 + 40 * Math.sin(u * Math.PI)]; };
+  let call = null, calledAt = 0, credit = null;
+  const nextCall = (t) => { const other = call === 'legs' ? 'arms' : 'legs'; call = call && Math.random() < 0.35 ? call : call ? other : Math.random() < 0.5 ? 'legs' : 'arms'; calledAt = t; credit = null; const e = $('call'); if (e) { e.innerHTML = card(COLOR[call], NAME[call]); e.dataset.pop = t; } };
+  const party = FitnessTogether({
+    id: 2, stage, menu: () => menu(), home: () => open(), title: '다 같이 춤 잔치', unit: '번', goal: [60, 20, 300, 10], seconds: 30, noCode: NOCODE,
+    ready: ['색 카드 두 장을 손에 들어요. 빨강은 다리 춤, 파랑은 팔 춤이에요.', '카드를 댄서 얼굴 바로 앞에 보여 줘요. 다음 카드를 보여 주기 전에는 앞의 카드를 치워요.'],
+    run: '우리가 만든 2번 프로그램을 시작하고, 화면이 부르는 색 카드를 얼른 보여 줘요!', zero: '부르는 색 카드를 댄서 얼굴에 보여 줄까요?',
+    won: ['달나라 춤 잔치가', '환하게 빛나요!'],
+    scene: () => moonland() + `<path d="M40 214 Q450 300 860 214" fill="none" stroke="#dfe8ff" stroke-width="3"/>${Array.from({ length: N }, (_, i) => { const [x, y] = spotOf(i); return `<g id="lamp${i}" transform="translate(${x.toFixed(0)} ${(y + 6).toFixed(0)}) scale(.82)"></g>`; }).join('')}<g id="fan0">${rabbit()}</g><g id="fan1">${rabbit()}</g><g id="call" transform="translate(836 372)"></g>${spot(500, 0.72)}`,
+    start(me) { last = ''; me.lit = -1; pose(); if (!me.party) { call = null; const e = $('call'); if (e) e.innerHTML = ''; } },
+    go(me, t) { nextCall(t); },
+    extra: () => (call ? `${CARD[call]} 카드! ${NAME[call]} 춤` : '다 같이 춤 잔치'),
+    frame(me, t) {
+      pose(me.party ? t / 1500 : 0); const lit = Math.round(me.p() * N);
+      if (lit !== me.lit) { me.lit = lit; for (let i = 0; i < N; i++) { const e = $('lamp' + i); if (e) e.innerHTML = lantern(i < lit ? [C.orange, C.yellow, '#ff7aa8'][i % 3] : '#4a5a99'); } }
+      const hop = Math.abs(Math.sin(t / 260)) * (me.party || t - (me.cheer || -9999) < 900 ? 26 : 4); at('fan0', 150, 486 - hop, 'scale(.62)'); at('fan1', 262, 506 - hop * 0.8, 'scale(.62)');
+      const w = S.link.sensors.card; if (me.going && !me.over && credit === null && w && w.now === call && t - calledAt > 1200) me.hint('카드를 치웠다가 다시 보여 줘요!', t);
+      const e = $('call'); if (e && call) at('call', 836, 372, `scale(${(1 + 0.18 * Math.max(0, 1 - (t - calledAt) / 260)).toFixed(3)})`);
+    },
+    on: {
+      card(me, c, t) { if (!me.going || me.over) return; me.began(t); if (c === call) credit = t; else me.hint(`${CARD[call]} 카드를 찾아요!`, t); },
+      turn(me, k, t) {
+        if (!me.going || me.over || !call) return;
+        if (credit === null || t - credit > 8000) return; // 카드를 보여 주지 않고 돈 것은 세지 않는다
+        if (k !== call) return me.hint(`${CARD[call]} 카드에는 ${NAME[call]} 춤이에요!`, t);
+        if (me.add(1, t)) { me.cheer = t; nextCall(t); }
+      },
+    },
+    practice(me) {
+      const rule = () => wrap('loop', ['만약 B 이 ? 색 인가? 라면'], blank());
+      S.code([block('hat', '프로그램이 시작될 때'), wrap('loop', ['무한 반복하기'], rule(), rule())]);
+      let turn = 0; // 톡 누르면 앞의 카드를 치우고 새 카드를 0.5초쯤 보여 준다
+      const key = (k, c) => FitnessKey(`${CARD[k]}<br>카드`, (d) => { if (me.over || !d) return; const my = ++turn, put = (x, ms) => setTimeout(() => { if (my === turn) me.hub.setColor(x); }, ms); me.hub.setColor(-1); put(c, 160); put(-1, 640); }, COLOR[k]);
+      return { go: () => me.hub.program(...Program.cardDance([[[9], 'legs'], [[3], 'arms']])), keys: [key('legs', 9), key('arms', 3)], text: '화면이 부르는 색 카드를 톡 눌러 댄서에게 보여 줘요.' };
+    },
+  });
+
+  function menu() {
+    legs = arms = 0; last = '';
+    FitnessMenu(stage, moonland() + spot(500, 1), (t) => pose(t / 2600), [
+      { name: '춤 순서 맞추기', sub: '첫 코딩: 어떤 순서로 움직일까요?', note: '1번 프로그램', open: sequence, pic: `<g transform="translate(-66 0)">${small('legs')}</g><g>${small('arms')}</g><g transform="translate(66 0)">${small('legs')}</g>` },
+      { name: '다 같이 춤 잔치', sub: '색 카드를 보면 춤이 바뀌어요', note: party.left(), open: party.open, pic: `<g transform="translate(-62 0) scale(.6)">${card(RED, '다리')}</g><g transform="translate(62 0) scale(.6)">${card(BLUE, '팔')}</g><g transform="translate(0 52) scale(.34)">${dancer(0.2, 0.15)}</g>` },
+    ]);
+  }
+  stage.menu = menu; const open = () => S.prepare(stage, menu);
+  window.FitnessStage2 = { name: '달나라 춤 잔치', sub: '브레이크 댄서', open, pic: `<g transform="translate(0 56) scale(.36)">${dancer(0.2, 0.12)}</g>`, note: party.note };
+})();
+</script>
+<script>
+/* 3단계 점프해서 별 따기. 모형: 허리에 차는 허브(모터 없음). 뛰어오른 것과 허브 불빛을 읽는다.
+   아이들이 코딩하는 것: 뛰면 내가 그린 별을 켜기(내 별자리), 점프를 세어 다섯 번째마다 큰 별을 켜기(별 따기). */
+(function () {
+  const S = window.Starlab, { C, star, clipHub, lights, moonland, rabbit } = Fitness, { block, blank, wrap, button, line, at, hud, number } = S, $ = (id) => document.getElementById(id);
+  const stage = {
+    key: 'jumper', title: '3단계<br>점프해서 별 따기', backName: '단계 고르기', back: () => window.FitnessStages(), backdrop: () => moonland(), figure: (h) => `<g transform="translate(0 ${(-h * 60).toFixed(1)}) scale(1.05)">${clipHub(SMALL)}</g>`,
+    parts: [], sensors: { jump: () => new Motion.JumpWatch(), light: () => new Motion.LightWatch() }, model: { axes: {}, imu: true, light: true },
+  };
+  const SMALL = [0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 0, 0, 1, 0, 1, 0], BIG = [1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1], NONE = Array(25).fill(0);
+  const mine = S.load('fitness/3star', { on: SMALL }).on.map(Number);
+  const NOCODE = '뛰면 별이 켜지게 코딩해야 해요!', EVERY = 5;
+
+  /* 모터가 없는 모형이라, 허브가 프로그램이 멈췄다고 알린 때만 코드가 없는 것으로 본다(연결 전에 이미 켜 둔 프로그램도 된다). */
+  const codeOk = () => S.link.code.running !== false;
+  /* 뛰어오름과 허브 불빛이 거의 같은 때에 있어야 별 하나. 불빛은 아이의 코드가 켠다. */
+  const pair = () => ({ jump: null, light: null, now: NONE });
+  function match(p, t) { if (!p.jump || !p.light || Math.abs(p.jump.t - p.light.t) > 1200) return null; const r = { ...p.light, air: p.jump.air }; p.jump = p.light = null; return r; }
+  const hub = (x, y, s) => `<g id="belt" transform="translate(${x} ${y}) scale(${s})"></g>`;
+  const beltShow = (on) => { const e = $('belt'); if (e) e.innerHTML = clipHub(on); };
+  /* 진짜 허브에서는 그림이 꺼지는 소식도 불빛 메시지로 온다 */
+  const lightNow = () => { const w = S.link.sensors.light; return w && w.now ? [...w.now].map(Number) : NONE; };
+  const shooting = (x0, y0, x1, y1, t0, on, big) => { const g = document.createElementNS('http://www.w3.org/2000/svg', 'g'); g.innerHTML = lights(on, big ? 13 : 9); $('scene').append(g); return (t) => { const u = Math.min(1, (t - t0) / 620), e = 1 - (1 - u) ** 2; g.setAttribute('transform', `translate(${(x0 + (x1 - x0) * e).toFixed(1)} ${(y0 + (y1 - y0) * e - Math.sin(u * Math.PI) * 40).toFixed(1)}) scale(${(1.6 - 0.9 * u).toFixed(2)})`); if (u >= 1) { g.remove(); return true; } return false; }; };
+  let flying = []; const fly = (t) => { flying = flying.filter((f) => !f(t)); };
+  let hopAt = -9999, hopHigh = 100;
+  const hop = (t) => { const u = (t - hopAt) / 620; return u < 0 || u > 1 ? 0 : Math.sin(u * Math.PI) * hopHigh; };
+  const leap = (air, t) => { hopAt = t; hopHigh = 70 + Math.min(130, air / 3); };
+  /* 떠 있던 시간으로 어림한 높이(cm). 1초에 스무 번 읽으므로 대강의 값이다. */
+  const tall = (air) => Math.max(5, Math.round((9.8 * ((air + 50) / 1000) ** 2 * 100) / 8 / 5) * 5);
+
+  function starEditor(changed) {
+    const box = document.createElement('div'); box.className = 'pixels'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', '내 별 그리기');
+    mine.forEach((v, i) => { const b = document.createElement('button'); b.type = 'button'; const put = () => { b.className = mine[i] ? 'on' : ''; b.setAttribute('aria-label', `${Math.floor(i / 5) + 1}줄 ${(i % 5) + 1}칸 ${mine[i] ? '켜짐' : '꺼짐'}`); }; b.onclick = () => { mine[i] = mine[i] ? 0 : 1; put(); S.save('fitness/3star', { on: mine }); if (changed) changed(); }; put(); box.append(b); });
+    return box;
+  }
+  const picture = () => (mine.some(Boolean) ? [...mine] : [...SMALL]);
+
+  // ---------- 내 별자리 만들기 ----------
+  const DOTS = [[420, 120], [520, 170], [610, 150], [700, 200], [690, 290], [800, 330], [860, 230]];
+  function constellation() {
+    const v = S.link.virtual, p = pair(); let going = false, over = false, high = 0; const got = [];
+    const paint = () => {
+      S.draw(moonland() + `<path d="M${DOTS.slice(0, Math.max(1, got.length)).map((d) => d.join(' ')).join(' L')}" fill="none" stroke="#ffe9a8" stroke-width="3"/>` + DOTS.map(([x, y], i) => `<g transform="translate(${x} ${y})">${got[i] ? lights(got[i], 11) : '<circle r="8" fill="none" stroke="#8fa3d8" stroke-width="3" stroke-dasharray="5 6"/>'}</g>`).join('') + hub(150, 380, 0.85) + `<ellipse cx="420" cy="492" rx="46" ry="10" fill="${C.crater}"/><g id="hero">${rabbit()}</g>`);
+      hud(`내 별자리 만들기<b>${got.length} / ${DOTS.length}</b>`); beltShow(lightNow());
+    };
+    const take = (t) => {
+      const r = match(p, t); if (!r || !going || over) return; if (!codeOk()) return hud(NOCODE); high = Math.max(high, r.air);
+      const i = got.length, [x, y] = DOTS[i]; got.push(r.on); paint(); S.beep([660, 880], 0.07); flying.push(shooting(420, 330, x, y, t, r.on));
+      if (got.length === DOTS.length) { over = true; setTimeout(() => { if (!S.isView(me)) return; if (v) S.link.hub.stop(); S.popup('내 별자리를 만들었어요!', [`가장 높이 뛴 점프는 ${tall(high)}cm쯤이에요.`], 3); S.beep([523, 659, 784, 1047]); S.clear(); button('다시 하기', constellation); button('다른 것 하기', menu, 'go second'); }, 1100); }
+    };
+    const me = {
+      frame(t) { at('hero', 420, 488 - hop(t), 'scale(.8)'); fly(t); if (going && !over && p.jump && t - p.jump.t > 1300) { p.jump = null; hud(`${NOCODE}<b>${got.length} / ${DOTS.length}</b>`); } },
+      jump(j, t) { leap(j.air, t); p.jump = { air: j.air, t }; take(t); }, light(l, t) { p.light = { ...l, t }; beltShow(l.on); take(t); },
+    };
+    S.show(me); flying = []; paint();
+    if (v) {
+      const ed = starEditor(); S.code([block('hat', '흔들림 일 때'), block('light', '내 별', ed, '을(를) ? 초동안 켜기')]);
+      const box = S.side(), key = FitnessKey('점프!', (d) => { if (d) S.link.hub.jump(); }); key.disabled = true;
+      const b = button('시작', () => { b.remove(); ed.querySelectorAll('button').forEach((x) => (x.disabled = true)); going = true; key.disabled = false; S.link.hub.program(...Program.jumpStar(picture())); key.focus(); }, 'go', box); box.append(key);
+      line('네모를 눌러 내 별을 그리고 시작해요. 점프를 누르면 토끼가 뛰어요.', 'small');
+    } else { line('허브를 허리에 단단히 차요. 별 그림은 스파이크 앱에서 우리가 그려요.'); button('준비됐어요', () => { S.clear(); p.jump = p.light = null; going = true; line('우리가 만든 1번 프로그램을 시작하고, 제자리에서 폴짝 뛰어요!'); }); }
+    button('그만하기', () => { if (v) S.link.hub.stop(); menu(); }, 'link');
+  }
+
+  // ---------- 다 같이 별 따기 ----------
+  const SKY = Array.from({ length: 90 }, (_, i) => { const a = (i * 137.5 * Math.PI) / 180, r = Math.sqrt((i + 0.5) / 90); return [640 + Math.cos(a) * r * 300, 215 + Math.sin(a) * r * 165]; });
+  let pr = pair(), base = null, jumps = 0;
+  const sky = FitnessTogether({
+    id: 3, stage, menu: () => menu(), home: () => open(), title: '다 같이 별 따기', unit: '개', goal: [100, 30, 500, 10], seconds: 20, noCode: NOCODE, codeOk,
+    ready: ['허브를 허리에 단단히 차고, 앞뒤로 한 걸음씩 자리를 띄워요.', '다섯 번째 점프마다 우리 코드가 큰 별을 켜면 별을 3개 따요.'], run: '우리가 만든 2번 프로그램을 시작하고 폴짝폴짝! 첫 점프부터 20초예요.', zero: '제자리에서 폴짝 뛰어 볼까요?', won: ['밤하늘을', '별로 가득 채웠어요!'],
+    scene: () => moonland() + SKY.map(([x, y], i) => `<g id="s${i}" transform="translate(${x.toFixed(0)} ${y.toFixed(0)}) rotate(${i * 23})" visibility="hidden">${star(11 + (i % 4) * 2)}</g>`).join('') + hub(150, 392, 0.8) + `<ellipse cx="420" cy="492" rx="46" ry="10" fill="${C.crater}"/><g id="hero">${rabbit()}</g>`,
+    start(me) { flying = []; me.lit = 0; beltShow(NONE); me.shown = ''; }, go() { pr = pair(); base = null; jumps = 0; },
+    frame(me, t) {
+      at('hero', 420, 488 - (me.party ? Math.abs(Math.sin(t / 280)) * 110 : hop(t)), 'scale(.8)'); fly(t);
+      const want = Math.round(me.p() * SKY.length); while (me.lit < want) $('s' + me.lit++).setAttribute('visibility', 'visible');
+      const on = lightNow(), key = on.join(''); if (key !== me.shown) { me.shown = key; beltShow(on); }
+      if (me.going && !me.over && pr.jump && t - pr.jump.t > 1300) { pr.jump = null; me.hint(NOCODE, t); }
+    },
+    extra: () => { const left = EVERY - (jumps % EVERY); return left === 1 ? '이번에는 큰 별!' : `큰 별까지 ${left}번`; },
+    on: {
+      jump(me, j, t) { leap(j.air, t); if (!me.going || me.over) return; me.began(t); pr.jump = { air: j.air, t }; got(me, t); },
+      light(me, l, t) { pr.light = { ...l, t }; got(me, t); },
+    },
+    practice(me) {
+      const ed = starEditor(), bigPic = document.createElement('span'); bigPic.innerHTML = `<svg class="pix" viewBox="-32 -32 64 64" aria-label="큰 별">${lights(BIG, 12, '#ffd23f', '#5b3f8f')}</svg>`;
+      const smallPic = document.createElement('span'); smallPic.innerHTML = `<svg class="pix" viewBox="-32 -32 64 64" aria-label="내 별">${lights(picture(), 12, '#ffd23f', '#5b3f8f')}</svg>`;
+      S.code([block('hat', '프로그램이 시작될 때'), block('box', '점프 을(를) 0 로 정하기')], [block('hat', '흔들림 일 때'), blank(), wrap('loop', ['만약 점프 =', number(every, 'n', 2, 9), '라면'], blank(), blank()), wrap('loop', ['아니면'], blank())]);
+      return { go: () => me.hub.program(...Program.jumpStar(picture(), BIG, every.n)), keys: [FitnessKey('점프!', (d) => { if (d && !me.over) me.hub.jump(); })], text: '점프를 누르면 토끼가 뛰어요. 다섯 번째마다 큰 별이 켜지면 별을 3개 따요.' };
+    },
+  });
+  const every = { n: EVERY };
+  function got(me, t) {
+    if (!me.going || me.over) return; const r = match(pr, t); if (!r) return;
+    jumps++; if (base === null) base = r.key; const big = jumps % EVERY === 0 && r.key !== base;
+    if (!me.add(big ? 3 : 1, t, big ? '큰 별! 별 3개' : jumps % EVERY === 0 ? '큰 별이 안 켜졌어요. 다시 다섯 번!' : '')) return;
+    const [x, y] = SKY[Math.min(SKY.length - 1, Math.max(0, Math.round(me.p() * SKY.length) - 1))]; flying.push(shooting(420, 340, x, y, t, r.on, big));
+  }
+
+  function menu() {
+    FitnessMenu(stage, moonland() + hub(300, 330, 1) + `<ellipse cx="620" cy="478" rx="60" ry="13" fill="${C.crater}"/><g id="hero">${rabbit()}</g>`, (t) => at('hero', 620, 474 - Math.abs(Math.sin(t / 380)) * 130), [
+      { name: '내 별자리 만들기', sub: '첫 코딩: 뛰면 내 별이 켜져요', note: '1번 프로그램', open: constellation, pic: `<path d="M-80 20 L-30 -20 L24 6 L76 -28" fill="none" stroke="#ffe9a8" stroke-width="3"/><g transform="translate(-80 20)">${lights(SMALL, 7)}</g><g transform="translate(-30 -20)">${lights(SMALL, 7)}</g><g transform="translate(24 6)">${lights(SMALL, 7)}</g><g transform="translate(76 -28)">${lights(SMALL, 7)}</g>` },
+      { name: '다 같이 별 따기', sub: '다섯 번째 점프마다 큰 별!', note: sky.left(), open: sky.open, pic: `<g transform="translate(-56 58) scale(.6)">${rabbit()}</g><g transform="translate(40 -4)">${lights(BIG, 14)}</g>` },
+    ]);
+    beltShow(SMALL);
+  }
+  stage.menu = menu; const open = () => S.prepare(stage, menu);
+  window.FitnessStage3 = { name: '점프해서 별 따기', sub: '허리에 차는 허브', open, pic: `<g transform="scale(.52)">${clipHub(SMALL)}</g>`, note: sky.note };
+})();
+</script>
+<script>
+/* 4단계 떡방아 푸시업. 모형: 푸시업하는 브리키(모터 B, 거리 센서 D). 모터 반 바퀴에 내려가고, 반 바퀴에 올라온다.
+   아이들이 코딩하는 것: 몇 초 기다렸다 올라오기(뜸 들이기), 내가 내려가면 브리키도 내려가기(떡방아). */
+(function () {
+  const S = window.Starlab, { C, pushup, moonland, mortar, mallet, riceCake, rabbit, distanceEye } = Fitness, { block, blank, wrap, button, line, at, hud, number } = S, $ = (id) => document.getElementById(id);
+  const stage = {
+    key: 'pushup', title: '4단계<br>떡방아 푸시업', backName: '단계 고르기', back: () => window.FitnessStages(), backdrop: () => moonland(), figure: (h) => `<g transform="translate(0 80)">${pushup(h)}</g>`,
+    parts: [[1, 'motor', '푸시업 모터'], [3, 'distance', '거리 센서']], turns: { main: 1 }, sensors: { near: () => new Motion.NearWatch(180, 190) }, model: { axes: { main: [{ port: 1, sign: 1 }] }, distance: 3 },
+  };
+  const NOCODE = '우리 코드가 브리키를 움직여야 해요!';
+  /* 모형: 반 바퀴를 돌면 내려간다. 떡메는 브리키가 내려갈 때 떡을 친다. */
+  const scene = (more = '') => moonland() + `<ellipse cx="290" cy="482" rx="180" ry="16" fill="${C.crater}"/><g id="brickey"></g><ellipse cx="690" cy="492" rx="90" ry="13" fill="${C.crater}"/><g transform="translate(690 490)">${mortar()}</g><g id="mallet"></g><ellipse cx="872" cy="498" rx="48" ry="10" fill="${C.crater}"/><g transform="translate(872 494) scale(.9)">${rabbit()}</g>${more}`;
+  let last = null;
+  const pose = (down) => { if (down === null) { const c = S.link.counters.main; down = c ? (1 - Math.cos(c.turns * 2 * Math.PI)) / 2 : 0; } const k = down.toFixed(2), e = $('brickey'); if (!e || (k === last && e.innerHTML)) return; last = k; e.innerHTML = pushup(down); at('brickey', 290, 478); const m = $('mallet'); if (!m.innerHTML) m.innerHTML = `<g transform="scale(-1 1)">${mallet()}</g>`; at('mallet', 846, 408, `rotate(${(46 - 50 * down).toFixed(1)})`); };
+
+  // ---------- 뜸 들이기: 내려간 채로 정한 시간만큼 기다린다 ----------
+  const set = { sec: 3, wait: 1 }, PIECES = 3;
+  function steam() {
+    const c = S.link.counters.main, v = S.link.virtual; c.reset(); last = null; let going = false, over = false, stopAt = null, live = 0; const held = [];
+    const face = (ms) => { const d = ms / 1000 - set.sec; return Math.abs(d) <= 0.4 ? ['#fff', '쫀득'] : d < 0 ? ['#ffe9c7', '덜 익음'] : ['#c9a27a', '너무 익음']; };
+    const cakes = () => Array.from({ length: PIECES }, (_, i) => `<g transform="translate(${556 + i * 112} 128)">${held[i] !== undefined ? `<g transform="scale(1.7)">${riceCake(face(held[i])[0])}</g><text y="56" text-anchor="middle" font-size="25" font-family="Jua, NanumSquareRound, sans-serif" fill="#fff">${(held[i] / 1000).toFixed(1)}초</text>` : '<ellipse rx="42" ry="24" fill="none" stroke="#8fa3d8" stroke-width="3" stroke-dasharray="7 7"/>'}</g>`).join('');
+    const title = () => hud(`내려가서 ${set.sec}초!<b>${(live / 1000).toFixed(1)}</b>`);
+    const paint = () => { S.draw(scene(cakes())); last = null; pose(null); title(); };
+    const judge = () => {
+      over = true; const good = held.filter((x) => face(x)[1] === '쫀득').length, d = held.length ? held[held.length - 1] / 1000 - set.sec : -set.sec;
+      S.popup(good === PIECES ? '쫀득쫀득한 떡이에요!' : good ? `${good}개가 쫀득해요` : d < 0 ? '떡이 덜 익었어요' : '떡이 너무 익었어요', [good === PIECES ? `${set.sec}초에 딱 맞췄어요.` : held.length < PIECES ? `떡을 ${PIECES}개 만들려면 ${PIECES}번 반복해야 해요.` : d < 0 ? '기다리는 초를 더 크게 바꿔 볼까요?' : '기다리는 초를 더 작게 바꿔 볼까요?'], good === PIECES ? 3 : good ? 2 : 1); S.beep(good === PIECES ? [523, 659, 784, 1047] : [523, 587, 659]);
+      S.clear(); button('다시 하기', steam); button('다른 것 하기', menu, 'go second');
+    };
+    S.show({
+      frame(t) {
+        pose(null); if (!going || over) return; const half = c.turns % 1; // 반 바퀴에서 쉬고 있으면 버티는 중
+        const now = c.lastMove && half > 0.35 && half < 0.65 && held.length < PIECES ? t - c.lastMove : 0; if (Math.round(now / 100) !== Math.round(live / 100) && now) { live = now; title(); }
+        if (c.rest && c.rest !== this.seen) { this.seen = c.rest; const h = c.rest.at % 1; if (h > 0.35 && h < 0.65 && held.length < PIECES) { live = c.rest.ms; held.push(live); S.beep(face(live)[1] === '쫀득' ? [660, 880] : [330], 0.07); paint(); } }
+        if (c.count && ((stopAt && t - stopAt > 700) || t - c.lastMove > (set.sec + 6) * 1000)) judge(); else if (held.length === PIECES && t - c.lastMove > 1300) judge();
+      },
+      nocode() { if (going && !over) hud(NOCODE); }, program(running, t) { stopAt = running ? null : t; },
+    });
+    paint(); const start = () => { c.reset(); going = true; stopAt = null; held.length = 0; live = 0; paint(); };
+    S.side('뜸 들이는 시간(초)', number(set, 'sec', 2, 6, 1, () => { if (!going) title(); }));
+    if (v) { S.code([block('hat', '프로그램이 시작될 때'), wrap('loop', ['3 번 반복하기'], blank(), block('wait', number(set, 'wait', 1, 8), '초 기다리기'), blank(), block('wait', '1 초 기다리기'))]); button('시작', () => { S.clear(); start(); S.link.hub.program(...Program.hold(set.wait, PIECES)); }); }
+    else { line('브리키가 올라온 자세에서 시작해요. 기다리는 초는 스파이크 앱에서 우리가 정해요.'); button('준비됐어요', () => { S.clear(); start(); line('허브에서 우리가 만든 1번 프로그램을 시작해요!'); }); }
+    button('그만하기', () => { if (v) S.link.hub.stop(); menu(); }, 'link');
+  }
+
+  // ---------- 다 같이 떡방아 ----------
+  const PILE = Array.from({ length: 15 }, (_, i) => { const row = i < 5 ? 0 : i < 9 ? 1 : i < 12 ? 2 : i < 14 ? 3 : 4, at0 = [0, 5, 9, 12, 14][row]; return [540 + (i - at0 - (4 - row) / 2) * 38, 504 - row * 18]; });
+  const pound = FitnessTogether({
+    id: 4, stage, menu: () => menu(), home: () => open(), title: '다 같이 떡방아', unit: '번', goal: [60, 20, 300, 10], seconds: 30, noCode: NOCODE,
+    ready: ['거리 센서가 옆에서 내 가슴을 보게 놓아요. 내려가면 가까워지고, 올라오면 멀어져요.', '무릎을 대고 하거나, 앉아서 손바닥을 내렸다 올려도 돼요.'], run: '우리가 만든 2번 프로그램을 시작하고, 브리키와 함께 내려갔다 올라와요!', zero: '센서 앞으로 천천히 내려갔다 올라와 볼까요?', won: ['쿵덕쿵덕!', '떡이 산처럼 쌓였어요!'],
+    scene: () => scene(PILE.map(([x, y], i) => `<g id="cake${i}" transform="translate(${x} ${y})" visibility="hidden">${riceCake(i % 3 === 1 ? '#ffd9e2' : i % 3 ? '#d9f0c4' : '#fff')}</g>`).join('')),
+    start(me) { last = null; me.lit = 0; me.dips = 0; pose(null); }, go(me) { me.dips = 0; me.low = false; },
+    extra: (me) => (me.low ? '쿵! 이제 올라와요' : '내려가요'),
+    frame(me, t) { pose(me.party ? (1 - Math.cos(t / 260)) / 2 : null); const want = Math.floor(me.p() * PILE.length + 0.001); while (me.lit < want) $('cake' + me.lit++).setAttribute('visibility', 'visible'); },
+    on: {
+      near(me, r, t) { if (!me.going || me.over) return; me.began(t); if (r === 'near') me.low = true; else if (me.low) { me.low = false; me.dips = Math.min(3, me.dips + 1); } if (me.wait && me.dips) { me.wait = false; if (me.add(1, t)) me.dips--; } },
+      /* 브리키가 한 번 내려갔다 올라오면 한 바퀴. 내 몸도 내려갔다 올라왔어야 센다. */
+      turn(me, k, t) { if (!me.going || me.over) return; if (me.dips) { me.wait = false; if (me.add(1, t)) me.dips--; } else if (me.low) me.wait = true; else me.hint('나도 함께 내려갔다 올라와요!', t); },
+    },
+    practice(me) {
+      S.code([block('hat', '프로그램이 시작될 때'), wrap('loop', ['무한 반복하기'], blank(), blank(), blank(), blank())]);
+      return { go: () => { me.hub.setNear(false); me.hub.program(...Program.mirror()); }, keys: [FitnessKey('누르면<br>내려가요', (d) => { if (!me.over) me.hub.setNear(d); })], text: '단추를 누르고 있으면 내가 내려간 것이고, 떼면 올라온 것이에요.' };
+    },
+  });
+
+  function menu() {
+    last = null;
+    FitnessMenu(stage, scene(), (t) => pose((1 - Math.cos(t / 420)) / 2), [
+      { name: '쫀득하게 뜸 들이기', sub: '첫 코딩: 몇 초 기다릴까요?', note: '1번 프로그램', open: steam, pic: `<g transform="translate(-54 10) scale(1.5)">${riceCake('#ffe9c7')}</g><g transform="translate(46 10) scale(1.9)">${riceCake()}</g>` },
+      { name: '다 같이 떡방아', sub: '내가 내려가면 브리키도 내려가요', note: pound.left(), open: pound.open, pic: `<g transform="translate(30 58) scale(.6)">${mortar()}</g><g transform="translate(-64 -10) scale(.55)">${distanceEye()}</g>` },
+    ]);
+  }
+  stage.menu = menu; const open = () => S.prepare(stage, menu);
+  window.FitnessStage4 = { name: '떡방아 푸시업', sub: '푸시업하는 브리키', open, pic: `<g transform="translate(0 52) scale(.5)">${pushup(0.1)}</g>`, note: pound.note };
+})();
+</script>
+<script>
+/* 5단계 떡 배달 달리기. 모형: 달리는 브리키(모터 F, 거리 센서 A). 모터가 돈 바퀴 수가 달린 거리다.
+   아이들이 코딩하는 것: 몇 초 달리고 멈추기(문 앞에 딱), 내 걸음이 힘이 되어 달리기(떡 배달). */
+(function () {
+  const S = window.Starlab, { C, runner, moonland, house, bundle, distanceEye, star } = Fitness, { block, blank, wrap, button, line, at, hud, number } = S, $ = (id) => document.getElementById(id);
+  const stage = {
+    key: 'runner', title: '5단계<br>떡 배달 달리기', backName: '단계 고르기', back: () => window.FitnessStages(), backdrop: () => moonland(), figure: (h) => `<g transform="translate(-20 96)">${runner(h)}</g>`,
+    parts: [[5, 'motor', '달리기 모터'], [0, 'distance', '거리 센서']], turns: { main: 5 }, sensors: { near: () => new Motion.NearWatch(230, 245) }, model: { axes: { main: [{ port: 5, sign: 1 }] }, distance: 0 },
+  };
+  const NOCODE = '우리 코드가 브리키를 움직여야 해요!', ROOF = ['#e8453c', '#1f6fd6', '#17aa9d', '#f7892b', '#a2377f'];
+  let last = null;
+  const body = (turns) => { const k = turns.toFixed(2), e = $('run'); if (e && (k !== last || !e.innerHTML)) { last = k; e.innerHTML = runner(turns) + `<g transform="translate(-44 -236) scale(.9)">${bundle()}</g>`; } };
+
+  // ---------- 문 앞에 딱: 빠르기와 시간으로 거리를 맞춘다 ----------
+  const set = { far: 6, sec: 2, speed: 50 };
+  function door() {
+    const c = S.link.counters.main, v = S.link.virtual; c.reset(); last = null; let going = false, over = false, stopAt = null, x = 0;
+    const WAY = 660, X0 = 150, max = () => set.far * 1.28, px = (n) => X0 + (Math.min(n, max()) / max()) * WAY;
+    const paint = () => {
+      S.draw(moonland(`<path d="M${X0 - 40} 470 H980" stroke="${C.ink}" stroke-width="5"/>${Array.from({ length: Math.floor(max()) + 1 }, (_, i) => `<path d="M${px(i).toFixed(0)} 470 v${i % 5 ? 10 : 18}" stroke="${C.ink}" stroke-width="4"/>${max() < 16 || i % 5 === 0 ? `<text x="${px(i).toFixed(0)}" y="510" text-anchor="middle" font-size="22" font-family="Jua, NanumSquareRound, sans-serif" fill="${C.ink}">${i}</text>` : ''}`).join('')}<g transform="translate(${px(set.far).toFixed(0)} 468) scale(1.7)">${house(ROOF[0])}</g>`) + '<g id="run"></g>');
+      last = null; body(0); at('run', px(x), 466, 'scale(.62)'); hud(`${set.far}바퀴 앞 문까지<b>0.0</b>`);
+    };
+    const judge = () => {
+      over = true; const d = c.turns - set.far, n = Math.abs(d), stars = n <= 0.5 ? 3 : n <= 2 ? 2 : 1;
+      S.popup(stars === 3 ? '문 앞에 딱 섰어요!' : d < 0 ? '문까지 조금 모자라요' : '문을 지나쳤어요', [`${c.turns.toFixed(1)}바퀴 달렸어요.`, stars === 3 ? '떡이 잘 도착했어요.' : d < 0 ? '기다리는 초나 빠르기를 크게 바꿔 볼까요?' : '기다리는 초나 빠르기를 작게 바꿔 볼까요?'], stars); S.beep(stars === 3 ? [523, 659, 784, 1047] : [523, 587, 659]);
+      S.clear(); button('다시 하기', door); button('다른 것 하기', menu, 'go second');
+    };
+    let shown = '';
+    S.show({
+      frame(t) { x += (c.turns - x) * 0.4; body(c.turns); at('run', px(x), 466, 'scale(.62)'); if (!going || over) return; const s = c.turns.toFixed(1); if (s !== shown) { shown = s; hud(`${set.far}바퀴 앞 문까지<b>${s}</b>`); } if (c.turns > 0.3 && (t - c.lastMove > 1600 || (stopAt && t - stopAt > 900 && t - c.lastMove > 500))) judge(); },
+      nocode() { if (going && !over) hud(NOCODE); }, program(running, t) { stopAt = running ? null : t; },
+    });
+    paint(); const start = () => { c.reset(); x = 0; going = true; stopAt = null; paint(); };
+    S.side('문까지 몇 바퀴', number(set, 'far', 3, 20, 1, () => { if (!going) paint(); }));
+    if (v) { S.code([block('hat', '프로그램이 시작될 때'), block('motor', 'F 모터', number(set, 'speed', 10, 100, 10), '%로 속도 정하기'), blank(), block('wait', number(set, 'sec', 1, 12), '초 기다리기'), blank()]); button('시작', () => { S.clear(); start(); S.link.hub.program(...Program.runFor(set.sec, set.speed)); }); }
+    else { line('달리는 초와 빠르기는 스파이크 앱에서 우리가 정해요.'); button('준비됐어요', () => { S.clear(); start(); line('허브에서 우리가 만든 1번 프로그램을 시작해요!'); }); }
+    button('그만하기', () => { if (v) S.link.hub.stop(); menu(); }, 'link');
+  }
+
+  // ---------- 다 같이 떡 배달 ----------
+  const HOUSES = 10, NTH = ['첫', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열']; let far = 0;
+  const deliver = FitnessTogether({
+    id: 5, stage, menu: () => menu(), home: () => open(), title: '다 같이 떡 배달', unit: '바퀴', goal: [200, 50, 900, 50], seconds: 20, noCode: NOCODE,
+    ready: ['거리 센서가 내 무릎 앞을 보게 놓고, 한 걸음 떨어져 제자리 뛰기를 준비해요.', '무릎이 센서 앞에 올라올 때마다 한 걸음이에요.'], run: '우리가 만든 2번 프로그램을 시작하고 제자리에서 힘껏 뛰어요! 첫 걸음부터 20초예요.', zero: '무릎을 센서 앞으로 번쩍 올려 볼까요?', won: ['열 집에 떡을', '모두 배달했어요!'],
+    scene: () => moonland(`<path d="M0 470 H1000" stroke="${C.ink}" stroke-width="5"/><g id="marks">${Array.from({ length: 13 }, (_, i) => `<path d="M${i * 90} 486 h40" stroke="${C.crater}" stroke-width="9" stroke-linecap="round"/>`).join('')}</g>`) + `<g transform="translate(466 60)">${Array.from({ length: HOUSES }, (_, i) => `<g id="h${i}" transform="translate(${i * 38.5} 30) scale(.44)"></g>`).join('')}</g><g id="far"></g><g id="run"></g>`,
+    start(me) { last = null; me.lit = -1; me.steps = []; me.used = 0; far = me.p() * me.group.goal; me.house = -1; }, go(me) { me.steps = []; me.used = 0; me.last = null; },
+    frame(me, t) {
+      const c = S.link.counters.main, each = me.group.goal / HOUSES, total = me.party ? me.group.goal : me.group.total; far += (total - far) * 0.12;
+      body(me.party ? t / 700 : c ? c.turns : 0); at('run', 330, 466, 'scale(.92)');
+      const done = Math.floor((me.p() * me.group.goal) / each + 0.0001); if (done !== me.lit) { me.lit = done; for (let i = 0; i < HOUSES; i++) $('h' + i).innerHTML = house(i < done ? ROOF[i % 5] : '#4a5a99'); }
+      const run = me.party ? t / 80 : far, k = Math.floor(run / each), u = run / each - k; if (k !== me.house) { me.house = k; $('far').innerHTML = house(ROOF[k % 5]); } at('far', 1080 - u * 560, 467, 'scale(1.9)');
+      at('marks', -((me.party ? t / 5 : (c ? c.turns : 0) * 70) % 90), 0);
+    },
+    extra: (me) => { const each = me.group.goal / HOUSES; return `${NTH[Math.min(HOUSES - 1, Math.floor(me.group.total / each))]} 번째 집으로`; },
+    on: {
+      near(me, r, t) { if (!me.going || me.over || r !== 'near') return; me.began(t); me.steps.push(t); me.steps = me.steps.filter((x) => t - x < 5000); },
+      /* 요즘 3초 안에 내가 걸었을 때만 거리가 늘어난다. 코드만 돌려서는 늘지 않는다. */
+      turn(me, k, t) { if (!me.going || me.over) return; if (!me.steps.some((x) => t - x < 3000)) return me.hint('나도 함께 뛰어야 해요!', t); me.add(1, t); },
+    },
+    practice(me) {
+      S.code([block('hat', 'A 이 < 20 cm 일 때'), block('box', '힘 을(를)', number(power, 'gain', 5, 40, 5), '만큼 바꾸기')], [block('hat', '프로그램이 시작될 때'), block('box', '힘 을(를) 0 로 정하기'), wrap('loop', ['무한 반복하기'], blank(), block('motor', 'F 모터 ↻ 방향으로 켜기'), blank(), blank())]);
+      return { go: () => { me.hub.setNear(false); me.hub.program(...Program.steps(power.gain)); }, keys: [FitnessKey('한 걸음', (d) => { if (!me.over) me.hub.setNear(d); })], text: '한 걸음을 빨리 톡톡톡 눌러요. 1초 동안 걸은 만큼 다음 1초의 빠르기가 정해져요.' };
+    },
+  });
+  const power = { gain: 20 };
+
+  function menu() {
+    last = null;
+    FitnessMenu(stage, moonland(`<path d="M0 470 H1000" stroke="${C.ink}" stroke-width="5"/>`) + `<g transform="translate(790 468) scale(2)">${house(ROOF[1])}</g><g id="run"></g>`, (t) => { body(t / 900); at('run', 460, 466, 'scale(1)'); }, [
+      { name: '문 앞에 딱', sub: '첫 코딩: 몇 초 달릴까요?', note: '1번 프로그램', open: door, pic: `<g transform="translate(54 54) scale(1.2)">${house(ROOF[0])}</g><g transform="translate(-44 54) scale(.36)">${runner(0.1)}</g>` },
+      { name: '다 같이 떡 배달', sub: '내가 빨리 뛰면 브리키도 빨라져요', note: deliver.left(), open: deliver.open, pic: `<g transform="translate(-62 0) scale(.55)">${distanceEye()}</g><g transform="translate(34 40) scale(1.7)">${bundle()}</g>` },
+    ]);
+  }
+  stage.menu = menu; const open = () => S.prepare(stage, menu);
+  window.FitnessStage5 = { name: '떡 배달 달리기', sub: '달리는 브리키', open, pic: `<g transform="translate(-6 58) scale(.36)">${runner(0.12)}</g>`, note: deliver.note };
+})();
+</script>
+<script>
+/* 피트니스 가젯: 교재의 다섯 모형을 교재 순서대로 다섯 단계로 잇는 게임 하나. */
+(function () {
+  const S = window.Starlab, { backdrop, rabbit, C } = Fitness;
+  const STAGES = [window.FitnessStage1, window.FitnessStage2, window.FitnessStage3, window.FitnessStage4, window.FitnessStage5];
+  const NAMES = ['', '브레이크 댄스', '신나는 점프', '푸시업', '달리기'];
+  const soon = '<circle r="40" fill="#2b3c7d"/><path d="M-13 -4 V-14 Q-13 -29 0 -29 Q13 -29 13 -14 V-4" fill="none" stroke="#dfe8ff" stroke-width="7"/><rect x="-21" y="-5" width="42" height="32" rx="7" fill="#dfe8ff"/>';
+  function stages() {
+    S.show({ frame(t) { S.at('hero', 500, 440 - Math.abs(Math.sin(t / 520)) * 120); } });
+    S.draw(backdrop() + `<ellipse cx="500" cy="440" rx="62" ry="13" fill="${C.shade}"/><g id="hero">${rabbit()}</g>`);
+    S.hud('피트니스 가젯<br>몇 단계를 할까요?');
+    S.cards([0, 1, 2, 3, 4].map((i) => { const g = STAGES[i]; return g ? { name: `${i + 1}단계`, sub: g.name, note: g.note(), pic: g.pic, open: g.open } : { name: `${i + 1}단계`, sub: NAMES[i], note: '만드는 중', pic: soon, off: true }; }), 'five');
+    S.button('처음으로', S.home, 'link');
+  }
+  window.FitnessStages = stages;
+  S.add({ id: 'fitness', name: '피트니스 가젯', sub: '우리가 코딩한 모형이 운동해요', note: '다섯 단계 게임', pic: `<g transform="translate(0 56) scale(.7)">${rabbit()}</g>`, open: stages });
+})();
+</script>
+<script>Starlab.begin();</script>
+</body>
+</html>
