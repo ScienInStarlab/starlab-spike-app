@@ -66,6 +66,7 @@ header .pill { min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); 
 .code .loop > span { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding-bottom: 7px; }
 .code .box { background: #c2410c; }
 .code .blank { background: #fff1a8; color: var(--ink); min-width: 190px; justify-content: center; border: 3px dashed #a86f00; }
+.code .inner .loop { min-width: max-content; padding-right: 14px; }
 .code.two { flex: 0 1 680px; display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: flex-start; }
 .stackbox { flex: 0 0 auto; max-width: 100%; }
 .inner .loop { width: auto; background: #8a5a00; border-radius: 8px 0 0 8px; }
@@ -1047,8 +1048,8 @@ window.Starlab = (function () {
     set.goal = group.goal;
     const goal = S.side('우리 반 목표', number(set, 'goal', Math.max(20, Math.floor(group.total / 10) * 10 + 10), 500, 10, () => { group.goal = set.goal; goalShow(); shown = null; label(); }));
     if (virtual) {
-      S.code([block('hat', 'D 눌림 일 때'), block('box', '힘 을(를)', number(set, 'gain', 5, 20, 5), '만큼 바꾸기')],
-        [block('hat', '프로그램이 시작될 때'), block('box', '힘 을(를) 0 로 정하기'), wrap('loop', ['무한 반복하기'], wrap('loop', ['만약 힘 > 0 라면'], blank(), blank(), blank(), blank()))]);
+      S.code([block('hat', 'D 눌림 일 때'), block('blank', '?', number(set, 'gain', 5, 20, 5))],
+        [block('hat', '프로그램이 시작될 때'), blank(), wrap('loop', ['무한 반복하기'], wrap('loop', ['만약 ? 라면'], blank(), blank(), blank(), blank()))]);
       const key = document.createElement('button'); key.type = 'button'; key.className = 'hubkey touch'; key.innerHTML = '터치<br>센서'; key.disabled = true;
       const press = (d) => (e) => { e.preventDefault(); if (going && !over) hub.setTouch(d); else if (!d) hub.setTouch(false); };
       key.onpointerdown = press(true); key.onpointerup = key.onpointercancel = key.onpointerleave = press(false);
@@ -1360,7 +1361,7 @@ window.Starlab = (function () {
     practice(me) {
       const ed = starEditor(), bigPic = document.createElement('span'); bigPic.innerHTML = `<svg class="pix" viewBox="-32 -32 64 64" aria-label="큰 별">${lights(BIG, 12, '#ffd23f', '#5b3f8f')}</svg>`;
       const smallPic = document.createElement('span'); smallPic.innerHTML = `<svg class="pix" viewBox="-32 -32 64 64" aria-label="내 별">${lights(picture(), 12, '#ffd23f', '#5b3f8f')}</svg>`;
-      S.code([block('hat', '프로그램이 시작될 때'), block('box', '점프 을(를) 0 로 정하기')], [block('hat', '흔들림 일 때'), blank(), wrap('loop', ['만약 점프 =', number(every, 'n', 2, 9), '라면'], blank(), blank()), wrap('loop', ['아니면'], blank())]);
+      S.code([block('hat', '프로그램이 시작될 때'), blank()], [block('hat', '흔들림 일 때'), blank(), wrap('loop', ['만약 ? =', number(every, 'n', 2, 9), '라면'], blank(), blank()), wrap('loop', ['아니면'], blank())]);
       return { go: () => me.hub.program(...Program.jumpStar(picture(), BIG, every.n)), keys: [FitnessKey('점프!', (d) => { if (d && !me.over) me.hub.jump(); })], text: '점프를 누르면 토끼가 뛰어요. 다섯 번째마다 큰 별이 켜지면 별을 3개 따요.' };
     },
   });
@@ -1518,7 +1519,7 @@ window.Starlab = (function () {
       turn(me, k, t) { if (!me.going || me.over) return; if (!me.steps.some((x) => t - x < 3000)) return me.hint('나도 함께 뛰어야 해요!', t); me.add(1, t); },
     },
     practice(me) {
-      S.code([block('hat', 'A 이 < 20 cm 일 때'), block('box', '힘 을(를)', number(power, 'gain', 5, 40, 5), '만큼 바꾸기')], [block('hat', '프로그램이 시작될 때'), block('box', '힘 을(를) 0 로 정하기'), wrap('loop', ['무한 반복하기'], blank(), block('motor', 'F 모터 ↻ 방향으로 켜기'), blank(), blank())]);
+      S.code([block('hat', 'A 이 < 20 cm 일 때'), block('blank', '?', number(power, 'gain', 5, 40, 5))], [block('hat', '프로그램이 시작될 때'), blank(), wrap('loop', ['무한 반복하기'], blank(), blank(), blank(), blank())]);
       return { go: () => { me.hub.setNear(false); me.hub.program(...Program.steps(power.gain)); }, keys: [FitnessKey('한 걸음', (d) => { if (!me.over) me.hub.setNear(d); })], text: '한 걸음을 빨리 톡톡톡 눌러요. 1초 동안 걸은 만큼 다음 1초의 빠르기가 정해져요.' };
     },
   });
