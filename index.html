@@ -275,27 +275,33 @@ header .pill { min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); 
   }
 
   class RepCounter {
-    constructor(cal) { this.cal = cal; this.reset(); }
-    reset() { this.count = 0; this.up = false; this.low = null; this.high = null; this.h = 0; this.times = []; this.lastMove = null; this.prev = null; }
+    constructor(cal) { this.cal = { ...cal }; this.waiting = false; this.reset(); }
+    /* "준비됐어요"를 누른 뒤 허브가 코드로 움직이기 전까지는 가만히 있는다. 그동안의 자세를 누운 자세로 삼는다. */
+    arm() { this.reset(); this.waiting = true; this.laid = null; }
+    raw(values) { return this.cal.key in values ? this.height(values[this.cal.key]) : 0; }
+    reset() { this.count = 0; this.floor = 0; this.up = false; this.low = null; this.high = null; this.h = 0; this.times = []; this.lastMove = null; this.prev = null; }
     height(v) {
       const c = this.cal;
       if (c.mode === 'crank') return (1 - Math.cos(((v - c.rest) * Math.PI) / 180)) / 2;
       return (v - c.rest) / c.span;
     }
-    /* 올라온 순간 1번으로 센다. 바로 앞의 가장 낮은 곳에서 전체의 40% 넘게 올라와야 한다. */
-    feed(values, t) {
+    /* 올라온 순간 1번으로 센다. 바로 앞의 가장 낮은 곳에서 전체의 30% 넘게 올라와야 한다. */
+    feed(values, t, driven = true) {
       if (!(this.cal.key in values)) return false;
-      const h = this.height(values[this.cal.key]);
+      const v = values[this.cal.key];
+      if (this.waiting) { if (!driven || this.laid === null) this.cal.rest = this.laid = v; if (!driven) return false; this.waiting = false; this.low = this.high = 0; } // 움직이기 바로 전의 자세가 바닥이다
+      if (this.cal.mode === 'swing' && this.count === 0 && this.height(v) < 0) { this.cal.rest = v; this.low = 0; } // 더 낮게 누우면 그 자리가 바닥이다
+      const h = this.height(v);
       if (this.prev === null || Math.abs(h - this.prev) > 0.04) { if (this.prev !== null) this.lastMove = t; this.prev = h; }
       this.h = Math.max(0, Math.min(1.1, h));
       let hit = false;
       if (this.low === null) this.low = this.high = h;
       if (!this.up) {
         this.low = Math.min(this.low, h);
-        if (h - this.low > 0.4) { this.up = true; this.high = h; this.count++; this.times.push(t); hit = true; }
+        if (h - this.low > 0.3) { this.up = true; this.high = h; this.floor = this.low; this.count++; this.times.push(t); hit = true; }
       } else {
         this.high = Math.max(this.high, h);
-        if (this.high - h > 0.4) { this.up = false; this.low = h; }
+        if (this.high - h > 0.3) { this.up = false; this.low = h; }
       }
       return hit;
     }
@@ -601,7 +607,7 @@ window.Starlab = (function () {
       const v = link.channels.update(m.devices);
       if (link.touch.feed(m.devices, t) && view.tap) view.tap(t);
       if (link.calibrator) link.calibrator.feed(v, t);
-      else if (link.counter && link.counter.feed(v, t) && view.rep) view.rep(t);
+      else if (link.counter && link.counter.feed(v, t, link.code.ok(t)) && view.rep) view.rep(t);
       const mine = link.code.ok(t);
       for (const k in link.counters) { const r = link.counters[k].feed(v, t, mine); if (r === 'turn' && view.turn) view.turn(k, t); if (r === 'hand' && view.nocode) view.nocode(t); }
       for (const k in link.sensors) { const r = link.sensors[k].feed(m.devices, t); if (r && view[k]) view[k](r, t); }
@@ -964,7 +970,7 @@ window.Starlab = (function () {
     const X = 400, TOP = 118; let going = false, over = false, stopAt = null, slide = 0, h = 0;
     /* 차례: 레오가 올라온다 → 토끼가 꼭대기까지 뜬다 → 그때 당근이 사라진다 → 토끼가 내려온다 → 다음 당근이 온다.
        모형이 센 수(counter.count)와 토끼가 먹은 수(eaten)를 따로 둔다. */
-    let eaten = 0, phase = 'free', topAt = 0, last = null;
+    let eaten = 0, phase = 'free', topAt = 0, peak = 0, tall = 1, rise = 0, seen = 0, last = null;
     const paint = () => {
       const left = Math.max(0, set.order - eaten), full = eaten > set.order;
       S.draw(backdrop() + `<path d="M${X - 60} 84 H1000" stroke="${C.sky}" stroke-width="4"/>
@@ -973,13 +979,20 @@ window.Starlab = (function () {
       hud(`당근 주문 ${set.order}개<b>${eaten}</b>`); at('hero', X, GROUND - h * 178); at('line', slide, 0);
     };
     const bite = () => { eaten++; slide = eaten <= set.order ? 66 : 0; S.beep(eaten <= set.order ? [660, 880] : [220], 0.07); paint(); };
+    /* 토끼는 레오가 움직이는 만큼 그대로 따라간다. 레오가 다 올라왔을 때 당근을 먹는다.
+       몸풀기 때와 올라오는 높이가 달라도 맞도록, 바로 앞 번에 올라온 높이(tall)를 1로 본다.
+       빨리 움직여도 밀리지 않도록, 레오가 벌써 내려가고 있으면 꼭대기에서 기다리지 않는다. */
     const jump = (t) => {
-      const dt = last === null ? 16 : Math.min(60, t - last), leo = Math.min(1, counter.h), go = (to, ms) => { h += (to - h) * (1 - Math.exp(-dt / ms)); }; last = t;
-      if (phase === 'free' && going && counter.count > eaten) phase = h > 0.6 ? 'down' : 'up';
-      if (phase === 'up') { go(1, 70); if (h > 0.97) { h = 1; bite(); phase = 'top'; topAt = t; } }
-      else if (phase === 'top') { if (t - topAt > 180) phase = 'free'; }
-      else if (phase === 'down') { go(0, 60); if (h < 0.35) phase = 'up'; }
-      else go(leo, 35);
+      const dt = last === null ? 16 : Math.min(60, t - last), go = (to, ms) => { h += (to - h) * (1 - Math.exp(-dt / ms)); }; last = t;
+      const now = counter.waiting ? 0 : Math.max(0, counter.raw(S.link.channels.val) - counter.floor), leo = Math.min(1, now / tall);
+      if (counter.count > seen) { if (seen && rise > 0.4) tall = rise; seen = counter.count; rise = 0; } rise = Math.max(rise, now);
+      if (phase === 'free' && going && counter.count > eaten) { phase = h > 0.6 && leo < 0.6 ? 'down' : 'up'; peak = 0; }
+      if (phase === 'up') {
+        peak = Math.max(peak, leo); const top = leo > 0.94 || leo < peak - 0.04 || (counter.lastMove && t - counter.lastMove > 200);
+        go(top ? 1 : Math.max(h, leo), top ? 25 : 40); if (h > 0.96) { h = 1; bite(); phase = 'top'; topAt = t; }
+      } else if (phase === 'top') { if (t - topAt > 100 || (leo < 0.8 && t - topAt > 30)) phase = 'free'; }
+      else if (phase === 'down') { go(0, 30); if (h < 0.35) { phase = 'up'; peak = 0; } }
+      else go(leo, 30);
       if (h < 0.5 && phase !== 'up') slide *= Math.exp(-dt / 70); // 다음 당근은 토끼가 내려온 뒤에 온다
     };
     const judge = () => {
@@ -999,7 +1012,7 @@ window.Starlab = (function () {
       program(running, t) { stopAt = running ? null : t; },
     });
     paint();
-    const start = () => { counter.reset(); eaten = 0; slide = 0; phase = 'free'; going = true; stopAt = null; paint(); };
+    const start = () => { counter.arm(); eaten = 0; seen = 0; rise = 0; h = 0; slide = 0; phase = 'free'; going = true; stopAt = null; paint(); };
     S.side('당근 주문', number(set, 'order', 2, 12, 1, () => { if (!going) paint(); }));
     if (v) {
       S.code([block('hat', '프로그램이 시작될 때'), blank(), blank(), wrap('loop', [number(set, 'count', 1, 15), '번 반복하기'], blank(), blank())]);
@@ -1056,7 +1069,7 @@ window.Starlab = (function () {
       },
     };
     S.show(me); goalShow(); label();
-    const start = () => { counter.reset(); touch.reset(); going = true; shown = null; };
+    const start = () => { counter.arm(); touch.reset(); going = true; shown = null; };
     set.goal = group.goal;
     const goal = S.side('우리 반 목표', number(set, 'goal', Math.max(20, Math.floor(group.total / 10) * 10 + 10), 500, 10, () => { group.goal = set.goal; goalShow(); shown = null; label(); }));
     if (virtual) {
