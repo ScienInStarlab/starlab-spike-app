@@ -967,7 +967,7 @@ window.Starlab = (function () {
           if (buf.length < i + len) return; const type = buf[0] >> 4, body = buf.slice(i, i + len); buf = buf.slice(i + len);
           if (type === 2) { if (body[1]) { ws.close(); return; } ws.send(packet(0x82, [0, 1, ...str(this.topic), 0])); }
           else if (type === 9) { this.ok = true; this.wait = 1500; }
-          else if (type === 3 && len < 400) { const n = body[0] * 256 + body[1]; try { this.got(JSON.parse(dec.decode(Uint8Array.from(body.slice(2 + n))))); } catch (err) { /* 우리 소식이 아님 */ } }
+          else if (type === 3 && len < 6000) { const n = body[0] * 256 + body[1]; try { this.got(JSON.parse(dec.decode(Uint8Array.from(body.slice(2 + n))))); } catch (err) { /* 우리 소식이 아님 */ } }
         }
       };
     }
@@ -975,6 +975,15 @@ window.Starlab = (function () {
     close() { this.shut = true; clearTimeout(this.timer); if (this.ws) try { this.ws.close(); } catch (e) { /* 이미 닫힘 */ } }
   }
   const topic = (room, side) => `starlab/spike-prime/moon/${room}/${side}`;
+
+  /* 같은 와이파이에 있으면 선생님 기기와 아이 기기를 바로 잇는다. 중계 서버는 처음에 서로를 찾을 때와, 바로 잇지 못할 때 쓴다.
+     바깥 서버에 길을 묻지 않으므로(STUN 없음) 같은 와이파이 안에서만 이어진다. */
+  const RTC = window.RTCPeerConnection;
+  const gathered = (pc) => new Promise((ok) => { if (pc.iceGatheringState === 'complete') return ok(); const end = () => { clearTimeout(t); ok(); }, t = setTimeout(end, 1500); pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') end(); }); });
+  const shut = (pc) => { try { pc.close(); } catch (e) { /* 이미 닫힘 */ } };
+  const listen = (ch, got) => { ch.onmessage = (e) => { if (typeof e.data !== 'string' || e.data.length > 400) return; let m; try { m = JSON.parse(e.data); } catch (err) { return; } if (m) got(m); }; };
+  const open1 = (ch) => !!ch && ch.readyState === 'open';
+  const post = (ch, data) => { if (open1(ch) && ch.bufferedAmount < 20000) try { ch.send(JSON.stringify(data)); } catch (e) { /* 막 끊김 */ } };
 
   class Line { // 세 곳을 한 줄처럼 쓴다
     constructor(hear, tell, got) { this.tell = tell; this.relays = RELAYS.map((u) => new Relay(u, hear, got)); }
@@ -987,25 +996,39 @@ window.Starlab = (function () {
   class Teacher {
     constructor() {
       const old = S.load('room/teacher', { room: 0, round: 0, goal: 100, kids: {}, at: 0 }), fresh = Date.now() - old.at > 3 * 3600e3 || !old.room;
-      Object.assign(this, { key: newId(), room: fresh ? 1000 + Math.floor(Math.random() * 9000) : old.room, round: fresh ? Date.now() % 1e9 : old.round, goal: old.goal, state: 'wait', kids: {} });
+      Object.assign(this, { key: newId(), room: fresh ? 1000 + Math.floor(Math.random() * 9000) : old.room, round: fresh ? Date.now() % 1e9 : old.round, goal: old.goal, state: 'wait', kids: {}, q: 0, near: {}, last: 0 });
       if (!fresh) for (const id in old.kids) this.kids[id] = { seat: old.kids[id][0], n: old.kids[id][1], at: 0, hop: 0 };
       this.line = new Line(topic(this.room, 'c'), topic(this.room, 't'), (m) => this.hear(m)); this.timer = setInterval(() => this.tell(), 1000);
     }
     get total() { let n = 0; for (const id in this.kids) n += this.kids[id].n; return Math.min(this.goal, n); }
     get here() { const t = Date.now(); return Object.values(this.kids).filter((k) => t - k.at < 9000).length; }
+    get ok() { return this.line.ok || this.direct > 0; }
+    get direct() { return Object.values(this.near).filter((c) => open1(c.ch)).length; }
+    /* 아이 기기가 바로 잇자고 하면 대답한다. */
+    async answer(id, x, sdp) {
+      const old = this.near[id]; if (!RTC || this.shut || (old && old.x === x) || (!old && Object.keys(this.near).length >= 40)) return; if (old) shut(old.pc);
+      const pc = new RTC(), c = this.near[id] = { x, pc, ch: null }, end = () => { shut(pc); if (this.near[id] === c) delete this.near[id]; };
+      pc.ondatachannel = (e) => { c.ch = e.channel; listen(c.ch, (m) => { if (m.i === id) this.hear(m); }); c.ch.onclose = end; c.ch.onopen = () => this.tell(); if (open1(c.ch)) this.tell(); };
+      pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') end(); };
+      setTimeout(() => { if (!open1(c.ch)) end(); }, 15000);
+      try { await pc.setRemoteDescription({ type: 'offer', sdp }); await pc.setLocalDescription(await pc.createAnswer()); await gathered(pc); if (!this.shut) this.line.send({ k: this.key, to: id, x, a: pc.localDescription.sdp }); } catch (e) { end(); }
+    }
     hear(m) {
+      if (typeof m.o === 'string') { if (typeof m.i === 'string' && /^[a-z0-9]{4,12}$/.test(m.i) && typeof m.x === 'string') this.answer(m.i, m.x, m.o); return; }
       const seat = whole(m.s, 99), n = whole(m.n, 5000), id = typeof m.i === 'string' && /^[a-z0-9]{4,12}$/.test(m.i) ? m.i : null; if (!id || seat === null || n === null) return;
       let k = this.kids[id]; if (!k) { if (Object.keys(this.kids).length >= 40) return; k = this.kids[id] = { seat, n: 0, at: 0, hop: 0 }; }
-      k.seat = seat; k.at = Date.now(); if (m.r !== this.round || n <= k.n) return;
-      if (this.state !== 'play' && this.state !== 'stop') return; k.n = n; k.hop = S.now(); this.store();
+      k.seat = seat; k.at = Date.now(); if (m.r !== this.round) return; const t = S.now(), h = whole(m.h, 110);
+      if (this.state === 'play') { if (h !== null) { k.h = h / 100; k.live = t; } else if (m.u === 1 && t - k.hop > 300) { k.hop = t; k.rose = true; } } // h: 지금 높이(바로 이어진 기기), u: 막 올라오기 시작했다
+      if (n <= k.n) return;
+      if (this.state !== 'play' && this.state !== 'stop') return; k.n = n; if (!k.rose || t - k.hop > 4000) k.hop = t; k.rose = false; this.store();
       if (this.total >= this.goal) this.set('done'); else this.soon();
     }
     set(state) { this.state = state; this.store(); this.tell(); setTimeout(() => this.tell(), 250); }
-    soon() { if (this.due) return; this.due = setTimeout(() => { this.due = null; this.tell(); }, 200); }
-    tell() { if (!this.shut) this.line.send({ k: this.key, r: this.round, g: this.goal, t: this.total, p: this.state, c: this.here }); }
+    soon() { if (this.due) return; const wait = this.last + 200 - Date.now(); if (wait <= 0) return this.tell(); this.due = setTimeout(() => { this.due = null; this.tell(); }, wait); }
+    tell() { if (this.shut) return; this.last = Date.now(); const m = { k: this.key, q: ++this.q, r: this.round, g: this.goal, t: this.total, p: this.state, c: this.here }; for (const id in this.near) post(this.near[id].ch, m); this.line.send(m); }
     again() { this.round++; for (const id in this.kids) this.kids[id].n = 0; this.set('wait'); }
     store() { const kids = {}; for (const id in this.kids) kids[id] = [this.kids[id].seat, this.kids[id].n]; S.save('room/teacher', { room: this.room, round: this.round, goal: this.goal, kids, at: Date.now() }); }
-    close() { this.shut = true; clearInterval(this.timer); this.line.close(); }
+    close() { this.shut = true; clearInterval(this.timer); clearTimeout(this.due); for (const id in this.near) shut(this.near[id].pc); this.near = {}; this.line.close(); }
   }
 
   /* 창마다 다른 아이로 센다. 새로 고침해도 이어진다. */
@@ -1015,20 +1038,36 @@ window.Starlab = (function () {
   class Child {
     constructor(room, seat) {
       const old = tab(), same = old.room === room;
-      Object.assign(this, { room, seat, id: old.id || newId(), round: same ? old.round : -1, n: same ? old.n : 0, key: null, heard: 0, now: { g: 100, t: 0, p: 'none', c: 0 } });
-      this.store(); this.line = new Line(topic(room, 't'), topic(room, 'c'), (m) => this.hear(m)); this.timer = setInterval(() => this.tell(), 2000);
+      Object.assign(this, { room, seat, id: old.id || newId(), round: same ? old.round : -1, n: same ? old.n : 0, key: null, heard: 0, q: 0, pc: null, ch: null, tries: 0, tryAt: 0, h: 0, sentAt: 0, up: false, now: { g: 100, t: 0, p: 'none', c: 0 } });
+      this.store(); this.line = new Line(topic(room, 't'), topic(room, 'c'), (m) => this.hear(m)); this.timer = setInterval(() => { this.tell(); this.reach(); }, 2000);
     }
     get alive() { return Date.now() - this.heard < 7000; }
+    get direct() { return open1(this.ch); }
+    /* 선생님 기기와 바로 잇기. 안 되면 조금씩 뜸을 들여 다시 해 본다. */
+    async reach() {
+      if (!RTC || this.shut || !this.alive || this.direct || Date.now() < this.tryAt) return; if (this.pc) shut(this.pc);
+      this.tryAt = Date.now() + Math.min(60000, 8000 * 1.6 ** this.tries++); const pc = this.pc = new RTC(), x = this.x = newId(), ch = this.ch = pc.createDataChannel('moon', { ordered: false, maxRetransmits: 0 });
+      ch.onopen = () => { if (this.ch !== ch) return; this.tries = 0; this.tell(); }; ch.onclose = () => { if (this.ch === ch) { this.ch = null; this.tryAt = Date.now() + 1000; } }; listen(ch, (m) => this.hear(m));
+      try { await pc.setLocalDescription(await pc.createOffer()); await gathered(pc); if (!this.shut && this.pc === pc) this.line.send({ i: this.id, x, o: pc.localDescription.sdp }); } catch (e) { /* 다음에 다시 */ }
+    }
     hear(m) {
+      if (typeof m.a === 'string') { if (m.to === this.id && m.x === this.x && this.pc && this.pc.signalingState === 'have-local-offer') { this.x = null; this.pc.setRemoteDescription({ type: 'answer', sdp: m.a }).catch(() => {}); } return; }
       const r = whole(m.r, 2e9), g = whole(m.g, 9999), t = whole(m.t, 9999); if (r === null || !g || t === null || !['wait', 'count', 'play', 'stop', 'done'].includes(m.p)) return;
-      if (this.key && m.k !== this.key && this.alive) return; const first = !this.alive; this.key = m.k; this.heard = Date.now();
+      if (this.key && m.k !== this.key && this.alive) return; const first = !this.alive, q = whole(m.q, 2e9) || 0; if (m.k === this.key && q <= this.q) { this.heard = Date.now(); return; } // 늦게 온 옛 소식
+      this.q = q; this.key = m.k; this.heard = Date.now();
       if (r !== this.round) { if (r < this.round && m.k === this.last) return; this.round = r; this.n = 0; this.store(); } this.last = m.k;
-      this.now = { g, t: r === this.now.r && m.p === this.now.p ? Math.max(t, this.now.t) : t, p: m.p, c: whole(m.c, 99) || 0, r }; if (first) this.tell();
+      this.now = { g, t: r === this.now.r && m.p === this.now.p ? Math.max(t, this.now.t) : t, p: m.p, c: whole(m.c, 99) || 0, r }; if (first) { this.tell(); this.reach(); }
     }
     add() { this.n++; this.now.t = Math.min(this.now.g, this.now.t + 1); this.store(); this.tell(); }
-    tell() { if (!this.shut) this.line.send({ i: this.id, s: this.seat, r: this.round, n: this.n }); }
+    tell() { if (this.shut) return; const m = { i: this.id, s: this.seat, r: this.round, n: this.n }; post(this.ch, m); this.line.send(m); }
+    /* 레오의 높이를 바로 보낸다. 바로 이어져 있으면 1초에 스무 번까지, 아니면 올라오기 시작할 때만. */
+    move(h, t) {
+      h = Math.max(0, Math.min(1.1, h)); const rise = !this.up && h > 0.12; if (rise) this.up = true; else if (this.up && h < 0.08) this.up = false;
+      if (this.direct) { if (t - this.sentAt >= 50 && (Math.abs(h - this.h) > 0.02 || t - this.sentAt > 400)) { this.h = h; this.sentAt = t; post(this.ch, { i: this.id, s: this.seat, r: this.round, n: this.n, h: Math.round(h * 100) }); } }
+      else if (rise) this.line.send({ i: this.id, s: this.seat, r: this.round, n: this.n, u: 1 });
+    }
     store() { tab({ id: this.id, room: this.room, seat: this.seat, round: this.round, n: this.n }); }
-    close() { this.shut = true; clearInterval(this.timer); this.line.close(); }
+    close() { this.shut = true; clearInterval(this.timer); if (this.pc) shut(this.pc); this.line.close(); }
   }
   window.StarlabRoom = { Teacher, Child };
 })();
@@ -1232,7 +1271,7 @@ window.Starlab = (function () {
       if (key !== kidsKey) { kidsKey = key; $('kids').innerHTML = list.map(([, k], i) => `<g id="kid${i}">${rabbit()}</g>${text(60 + ((i % cols) + 0.5) * (880 / cols), rows > 1 && i < cols ? 462 : 532, 22, 'name' + i, `${k.seat}번`)}`).join(''); }
       const size = Math.min(0.42, 3.4 / cols);
       list.forEach(([, k], i) => {
-        const u = (t - k.hop) / 420, up = k.hop && u < 1 ? Math.sin(Math.PI * u) : 0; at('kid' + i, 60 + ((i % cols) + 0.5) * (880 / cols), (rows > 1 && i < cols ? 440 : 508) - up * 46, `scale(${size.toFixed(2)})`);
+        const u = (t - k.hop) / 420, hop = k.hop && u < 1 ? Math.sin(Math.PI * u) : 0, near = k.live && t - k.live < 1200; k.y = near ? (k.y || 0) + (k.h - (k.y || 0)) * 0.5 : 0; const up = near ? k.y : hop; at('kid' + i, 60 + ((i % cols) + 0.5) * (880 / cols), (rows > 1 && i < cols ? 440 : 508) - up * 46, `scale(${size.toFixed(2)})`);
         const o = Date.now() - k.at < 9000 ? '1' : '.35', e = $('kid' + i); if (e.style.opacity !== o) e.style.opacity = o;
       });
     };
@@ -1253,7 +1292,7 @@ window.Starlab = (function () {
         if (count !== null) { const c = 3 - Math.floor((t - count) / 1000), s = c > 0 ? String(c) : ''; if ($('big').textContent !== s) $('big').textContent = s; if (c <= 0) { count = null; S.beep([1047], 0.3); room.set('play'); panel(); } }
         if (room.state === 'done' && !ended) { ended = true; confettiOn(); S.beep([523, 659, 784, 1047, 1319], 0.14); panel(); }
         move(room.state === 'done' ? Math.abs(Math.sin(t / 260)) * 0.8 : 0); if (ended) confetti(t); kids(t); bar(room.goal, room.total);
-        const say = room.state === 'done' ? '우리 반이 함께<br>달에 도착했어요!' : !room.line.ok ? (t > slow ? '인터넷 연결을 확인해 주세요' : '방을 만드는 중') : `${room.here}명 들어왔어요`, s = `${say}<b>${room.total} / ${room.goal}</b>`; if (s !== shown) { shown = s; hud(s); }
+        const say = room.state === 'done' ? '우리 반이 함께<br>달에 도착했어요!' : !room.ok ? (t > slow ? '인터넷 연결을 확인해 주세요' : '방을 만드는 중') : `${room.here}명 들어왔어요`, s = `${say}<b>${room.total} / ${room.goal}</b>`; if (s !== shown) { shown = s; hud(s); }
       },
     };
     /* 방 번호는 맨 위 줄에 둔다. 창이 작아도 잘리지 않는다. */
@@ -1287,7 +1326,7 @@ window.Starlab = (function () {
           if (now === 'play' && state !== 'play') { touch.credit = 0; S.beep([1047], 0.3); } if (now === 'done') { party = true; confettiOn(); S.beep([523, 659, 784, 1047, 1319], 0.14); }
           if (party && now !== 'done' && now !== 'lost') return roomRun(); state = now;
         }
-        if (party) confetti(t); move(party ? Math.abs(Math.sin(t / 260)) * 0.8 : S.follow()); if (t < scold) return;
+        if (party) confetti(t); const h = S.follow(); if (now === 'play') room.move(counter.h, t); move(party ? Math.abs(Math.sin(t / 260)) * 0.8 : h); if (t < scold) return;
         put(party ? `우리 반이 함께<br>달에 도착했어요!` : now === 'lost' ? (t > slow ? '방을 찾지 못했어요.<br>번호를 확인해요' : `${room.room} 방에 들어가는 중`) : now === 'count' ? '준비!' : now === 'play' ? `톡톡톡! 내가 ${room.n}번` : now === 'stop' ? '잠깐 쉬어요' : '들어왔어요!<br>선생님이 시작하면 뛰어요');
       },
       rep(t) {
