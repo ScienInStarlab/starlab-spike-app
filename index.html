@@ -20,6 +20,7 @@ button:focus-visible { outline: 4px solid var(--orange); outline-offset: 3px; }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; padding: 8px 16px; }
 #home { font-size: 24px; min-height: 44px; padding: 0; }
 #link { flex: 1 1 220px; font-size: 17px; }
+#roomNo { font-weight: 400; font-size: 46px; line-height: 1.1; white-space: nowrap; color: #1b2559; }
 header .pill { min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); border-radius: 22px; font-size: 16px; background: var(--paper); }
 
 #stage { position: relative; container-type: inline-size; background: var(--night); overflow: hidden; border-radius: 18px; margin: 0 10px; }
@@ -1217,7 +1218,7 @@ window.Starlab = (function () {
   const confettiOn = () => $('scene').insertAdjacentHTML('beforeend', [0, 1, 2, 3, 4, 5].map((i) => `<g id="conf${i}">${star(20)}</g>`).join(''));
   const pick = S.load('room/pick', { room: '', seat: 1 });
   let teacher = null, child = null;
-  function closeRooms() { if (teacher) teacher.close(); if (child) child.close(); teacher = child = null; }
+  function closeRooms() { const no = $('roomNo'); if (no) no.remove(); if (teacher) teacher.close(); if (child) child.close(); teacher = child = null; }
   /* 다른 화면으로 나가면 방에서도 나온다 */
   let roomView = null, watch = null;
   function whileOpen(me) { roomView = me; clearInterval(watch); watch = setInterval(() => { if (S.isView(roomView)) return; clearInterval(watch); closeRooms(); }, 500); }
@@ -1236,7 +1237,7 @@ window.Starlab = (function () {
       });
     };
     const panel = () => {
-      S.clear(); const no = line(`방 번호 ${room.room}`); no.style.cssText = 'font-size:54px;line-height:1.1;color:#ffd23f';
+      S.clear();
       if (room.state === 'wait' || room.state === 'stop') {
         button(room.total ? '이어서 하기' : '다 같이 시작!', () => { S.beep([523, 523, 523]); count = S.now(); room.set('count'); panel(); });
         if (!room.total) S.side('우리 반 목표', number(room, 'goal', 20, 1000, 10, () => { room.store(); room.tell(); }));
@@ -1255,6 +1256,8 @@ window.Starlab = (function () {
         const say = room.state === 'done' ? '우리 반이 함께<br>달에 도착했어요!' : !room.line.ok ? (t > slow ? '인터넷 연결을 확인해 주세요' : '방을 만드는 중') : `${room.here}명 들어왔어요`, s = `${say}<b>${room.total} / ${room.goal}</b>`; if (s !== shown) { shown = s; hud(s); }
       },
     };
+    /* 방 번호는 맨 위 줄에 둔다. 창이 작아도 잘리지 않는다. */
+    const no = document.createElement('strong'); no.id = 'roomNo'; no.textContent = `방 번호 ${room.room}`; $('home').after(no);
     S.show(me); scene(); panel(); whileOpen(me);
   }
 
