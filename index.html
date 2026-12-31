@@ -244,12 +244,15 @@ header .pill { min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); 
   /* 몸풀기: 윗몸일으키기를 두세 번 보고 기준을 정한다. */
   class Calibrator {
     constructor() { this.track = {}; this.lastMove = null; }
-    feed(values, t) {
+    /* driven: 우리 코드가 모터를 움직이는 중인가. 손으로 눕히거나 프로그램을 끌 때 떨어진 것은 재지 않는다. */
+    feed(values, t, driven = true) {
       for (const k in values) {
         const v = values[k];
+        if (!driven && k.startsWith('motor')) { const c = this.track[k]; if (!c || !c.dir) this.track[k] = { first: v, last: v, min: v, max: v, travel: 0, still: v, dir: 0 }; else c.last = v; continue; }
         const c = this.track[k] || (this.track[k] = { first: v, last: v, min: v, max: v, travel: 0, still: v });
         c.travel += Math.abs(v - c.last); c.last = v;
         c.min = Math.min(c.min, v); c.max = Math.max(c.max, v);
+        if (!c.dir && Math.abs(v - c.first) >= 6) c.dir = Math.sign(v - c.first); // 처음 움직인 쪽이 위
         const unit = k.startsWith('motor') ? MIN_MOTOR : MIN_TILT;
         if (Math.abs(v - c.still) > unit / 3) { c.still = v; if (c.max - c.min >= unit) this.lastMove = t; }
       }
@@ -269,6 +272,7 @@ header .pill { min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); 
       const { key, c } = best, net = c.last - c.first;
       if (key.startsWith('motor') && Math.abs(net) > 300 && Math.abs(net) / c.travel > 0.9)
         return { key, mode: 'crank', rest: c.first };
+      if (key.startsWith('motor') && c.dir) return { key, mode: 'swing', rest: c.first, span: c.dir * (c.max - c.min) };
       const up = c.max - c.first >= c.first - c.min ? c.max : c.min;
       return { key, mode: 'swing', rest: c.first, span: up - c.first, tall: (c.max - c.min) / Math.abs(up - c.first) };
     }
@@ -277,7 +281,7 @@ header .pill { min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); 
   class RepCounter {
     constructor(cal) { this.cal = { ...cal }; this.tall = cal.tall || 1; this.waiting = false; this.reset(); } // tall: 한 번에 올라오는 높이. 게임을 다시 해도 이어서 쓴다
     /* "준비됐어요"를 누른 뒤 허브가 코드로 움직이기 전까지는 가만히 있는다. 그동안의 자세를 누운 자세로 삼는다. */
-    arm() { this.reset(); this.waiting = true; this.laid = null; }
+    arm(fresh = false) { this.reset(); this.waiting = true; this.laid = null; this.fresh = fresh; } // fresh: 우리 프로그램이 막 시작했다
     raw(values) { return this.cal.key in values ? this.height(values[this.cal.key]) : 0; }
     reset() { this.count = 0; this.floor = 0; this.up = false; this.low = null; this.high = null; this.h = 0; this.times = []; this.lastMove = null; this.prev = null; }
     height(v) {
@@ -292,9 +296,10 @@ header .pill { min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); 
       if (this.waiting) {
         /* 우리 코드가 모터에 힘을 주어 정말로 움직일 때만 시작한다. 앞에 돌던 프로그램을 끄거나 손으로 건드려서 흔들린 것은 지나간다. */
         if (this.laid === null) { this.laid = v; this.starts = code ? code.starts : 0; }
-        const mine = !code || (code.running !== false && (code.power || code.starts > this.starts));
+        const mine = !code || code.power || (code.running && (this.fresh || code.starts > this.starts));
         if (!mine) this.laid = v;
         if (!mine || Math.abs(v - this.laid) < (this.cal.key.startsWith('motor') ? 4 : 40)) return false;
+        if (this.cal.mode === 'swing' && code && (this.fresh || code.starts > this.starts)) this.cal.span = Math.sign(v - this.laid) * Math.abs(this.cal.span); // 새로 시작한 프로그램이 처음 움직인 쪽이 위다
         this.cal.rest = this.laid; this.waiting = false; this.low = this.high = 0;
       }
       if (this.cal.mode === 'swing' && this.count === 0 && this.height(v) < 0) { this.cal.rest = v; this.low = 0; } // 더 낮게 누우면 그 자리가 바닥이다
@@ -341,6 +346,7 @@ header .pill { min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); 
     constructor() { this.running = null; this.drivenAt = null; this.starts = 0; this.power = false; }
     program(running) { if (running) this.starts++; this.running = running; }
     feed(devices, t) { this.power = devices.some((d) => d.kind === 'motor' && d.power); if (this.power) this.drivenAt = t; }
+    pushing(t) { return this.drivenAt === null ? this.running === true : t - this.drivenAt < 250; } // 모터에 힘이 들어가는 중인가
     ok(t) { return this.running === true || (this.drivenAt !== null && t - this.drivenAt < 1500); }
   }
   /* 모터가 얼마나 돌았는지로 센다(한 바퀴가 한 번). 어느 쪽으로 돌아도, 반 바퀴씩 끊어 돌아도 된다. */
@@ -613,7 +619,7 @@ window.Starlab = (function () {
       link.seen = new Set(m.devices.filter((d) => 'port' in d).map((d) => d.kind + d.port)); link.code.feed(m.devices, t);
       const v = link.channels.update(m.devices);
       if (link.touch.feed(m.devices, t) && view.tap) view.tap(t);
-      if (link.calibrator) link.calibrator.feed(v, t);
+      if (link.calibrator) link.calibrator.feed(v, t, link.code.pushing(t));
       else if (link.counter && link.counter.feed(v, t, link.code) && view.rep) view.rep(t);
       const mine = link.code.ok(t);
       for (const k in link.counters) { const r = link.counters[k].feed(v, t, mine); if (r === 'turn' && view.turn) view.turn(k, t); if (r === 'hand' && view.nocode) view.nocode(t); }
@@ -991,7 +997,7 @@ window.Starlab = (function () {
        빨리 움직여도 밀리지 않도록, 레오가 벌써 내려가고 있으면 꼭대기에서 기다리지 않는다. */
     const jump = (t) => {
       const dt = last === null ? 16 : Math.min(60, t - last), go = (to, ms) => { h += (to - h) * (1 - Math.exp(-dt / ms)); }; last = t;
-      const now = counter.waiting || S.link.code.running === false ? 0 : Math.max(0, counter.raw(S.link.channels.val) - counter.floor), leo = Math.min(1, now / counter.tall);
+      const now = counter.waiting || !S.codeOk() ? 0 : Math.max(0, counter.raw(S.link.channels.val) - counter.floor), leo = Math.min(1, now / counter.tall);
       if (counter.count > seen) { seen = counter.count; rise = 0; } rise = Math.max(rise, now); if (seen && rise > 0.4 && now < rise * 0.6) counter.tall = rise;
       if (phase === 'free' && going && counter.count > eaten) { phase = h > 0.6 && leo < 0.6 ? 'down' : 'up'; peak = 0; }
       if (phase === 'up') {
@@ -1016,15 +1022,16 @@ window.Starlab = (function () {
       rep() {
         if (!going || over) return; if (!S.codeOk()) { counter.count--; return hud(`${NOCODE}<b>${eaten}</b>`); }
       },
-      program(running, t) { stopAt = running ? null : t; },
+      program(running, t) { stopAt = running || counter.waiting ? null : t; if (running && !v && !over) ready(true); }, // 순서가 바뀌어도 프로그램이 시작한 때부터 센다
     });
     paint();
-    const start = () => { counter.arm(); eaten = 0; seen = 0; rise = 0; h = 0; slide = 0; phase = 'free'; going = true; stopAt = null; paint(); };
+    const start = (fresh) => { counter.arm(fresh === true); eaten = 0; seen = 0; rise = 0; h = 0; slide = 0; phase = 'free'; going = true; stopAt = null; paint(); };
     S.side('당근 주문', number(set, 'order', 2, 12, 1, () => { if (!going) paint(); }));
     if (v) {
       S.code([block('hat', '프로그램이 시작될 때'), blank(), blank(), wrap('loop', [number(set, 'count', 1, 15), '번 반복하기'], blank(), blank())]);
       button('시작', (e) => { S.clear(); start(); S.link.hub.run(Program.repeat(set.count, Program.sitUp(20, UP))); });
-    } else { line('레오를 눕혀 주세요. 반복하는 수는 스파이크 앱에서 우리가 정해요.'); button('준비됐어요', () => { S.clear(); start(); line('허브에서 우리가 만든 1번 프로그램을 시작해요!'); }); }
+    } else { line('레오를 눕혀 주세요. 반복하는 수는 스파이크 앱에서 우리가 정해요.'); button('준비됐어요', () => ready()); }
+    function ready(fresh) { S.clear(); start(fresh); line('허브에서 우리가 만든 1번 프로그램을 시작해요!'); }
     button('그만하기', menu, 'link');
   }
 
@@ -1058,8 +1065,10 @@ window.Starlab = (function () {
       else { const next = () => S.prepare(stage, together); next.lost = open; button('다음 친구 모형 연결하기', () => S.connect(next)); button('같은 모형으로 또 하기', together, 'go second'); line('다음 친구는 스파이크 앱에서 허브 연결을 끊고 나와요.', 'small'); }
       button('다른 것 하기', menu, 'go second');
     };
+    let ready = null;
     const me = {
       goal: true,
+      program(running) { if (running && !virtual && !over && t0 === null && ready) ready(true); },
       frame(t) {
         move(S.follow()); hand(Object.values(touch.down).some(Boolean));
         const bar = $('tempo'); if (bar) bar.setAttribute('width', Math.min(322, (touch.rate(t) / 7) * 322).toFixed(0));
@@ -1076,7 +1085,7 @@ window.Starlab = (function () {
       },
     };
     S.show(me); goalShow(); label();
-    const start = () => { counter.arm(); touch.reset(); going = true; shown = null; };
+    const start = (fresh) => { counter.arm(fresh === true); touch.reset(); going = true; shown = null; };
     set.goal = group.goal;
     const goal = S.side('우리 반 목표', number(set, 'goal', Math.max(20, Math.floor(group.total / 10) * 10 + 10), 500, 10, () => { group.goal = set.goal; goalShow(); shown = null; label(); }));
     if (virtual) {
@@ -1091,7 +1100,8 @@ window.Starlab = (function () {
     } else {
       line('레오를 눕혀 주세요. 터치 센서는 손에 쥐어요.');
       if (!S.link.forces.size) line('허브에 터치 센서가 안 보여요. D 자리에 줄을 꽂아 주세요.', 'small');
-      button('준비됐어요', () => { S.clear(); start(); line(`우리가 만든 2번 프로그램을 시작하고 터치 센서를 빨리 톡톡톡! 첫 번째 누름부터 ${TURN}초예요.`); button('차례 마치기', end, 'go second'); });
+      ready = (fresh) => { S.clear(); start(fresh); line(`우리가 만든 2번 프로그램을 시작하고 터치 센서를 빨리 톡톡톡! 첫 번째 누름부터 ${TURN}초예요.`); button('차례 마치기', end, 'go second'); };
+      button('준비됐어요', () => ready());
     }
     if (group.total) { const b = button('0부터 새로 시작', () => { if (b.dataset.sure) { group.total = 0; seat = null; goalShow(); together(); } else { b.dataset.sure = 1; b.textContent = '정말 0부터 할까요?'; } }, 'go second'); }
     button('그만하기', menu, 'link');
