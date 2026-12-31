@@ -962,12 +962,25 @@ window.Starlab = (function () {
   function carrots() {
     const counter = S.link.counter, v = S.link.virtual; counter.reset(); S.settle();
     const X = 400, TOP = 118; let going = false, over = false, stopAt = null, slide = 0, h = 0;
+    /* 차례: 레오가 올라온다 → 토끼가 꼭대기까지 뜬다 → 그때 당근이 사라진다 → 토끼가 내려온다 → 다음 당근이 온다.
+       모형이 센 수(counter.count)와 토끼가 먹은 수(eaten)를 따로 둔다. */
+    let eaten = 0, phase = 'free', topAt = 0, last = null;
     const paint = () => {
-      const left = Math.max(0, set.order - counter.count), full = counter.count > set.order;
+      const left = Math.max(0, set.order - eaten), full = eaten > set.order;
       S.draw(backdrop() + `<path d="M${X - 60} 84 H1000" stroke="${C.sky}" stroke-width="4"/>
         <g id="line">${Array.from({ length: left }, (_, i) => `<g transform="translate(${X + i * 66} ${TOP})"><path d="M0 -34 V-8" stroke="${C.sky}" stroke-width="3"/>${carrot()}</g>`).join('')}</g>
         <ellipse cx="${X}" cy="${GROUND}" rx="62" ry="13" fill="${C.shade}"/><g id="hero">${rabbit(full ? 'full' : 'happy')}</g>`);
-      hud(`당근 주문 ${set.order}개<b>${counter.count}</b>`); at('hero', X, GROUND - h * 178);
+      hud(`당근 주문 ${set.order}개<b>${eaten}</b>`); at('hero', X, GROUND - h * 178); at('line', slide, 0);
+    };
+    const bite = () => { eaten++; slide = eaten <= set.order ? 66 : 0; S.beep(eaten <= set.order ? [660, 880] : [220], 0.07); paint(); };
+    const jump = (t) => {
+      const dt = last === null ? 16 : Math.min(60, t - last), leo = Math.min(1, counter.h), go = (to, ms) => { h += (to - h) * (1 - Math.exp(-dt / ms)); }; last = t;
+      if (phase === 'free' && going && counter.count > eaten) phase = h > 0.6 ? 'down' : 'up';
+      if (phase === 'up') { go(1, 70); if (h > 0.97) { h = 1; bite(); phase = 'top'; topAt = t; } }
+      else if (phase === 'top') { if (t - topAt > 180) phase = 'free'; }
+      else if (phase === 'down') { go(0, 60); if (h < 0.35) phase = 'up'; }
+      else go(leo, 35);
+      if (h < 0.5 && phase !== 'up') slide *= Math.exp(-dt / 70); // 다음 당근은 토끼가 내려온 뒤에 온다
     };
     const judge = () => {
       over = true; const d = counter.count - set.order, n = Math.abs(d), stars = n === 0 ? 3 : n === 1 ? 2 : 1;
@@ -977,17 +990,16 @@ window.Starlab = (function () {
     };
     S.show({
       frame(t) {
-        h = S.follow(); at('hero', X, GROUND - h * 178); slide *= 0.8; at('line', slide, 0);
-        if (going && !over && counter.count && ((stopAt && t - stopAt > 700) || (counter.lastMove && t - counter.lastMove > 3000))) judge();
+        jump(t); at('hero', X, GROUND - h * 178); at('line', slide, 0);
+        if (going && !over && counter.count && eaten >= counter.count && phase === 'free' && ((stopAt && t - stopAt > 700) || (counter.lastMove && t - counter.lastMove > 3000))) judge();
       },
       rep() {
-        if (!going || over) return; if (!S.codeOk()) { counter.count--; return hud(`${NOCODE}<b>${counter.count}</b>`); }
-        slide = counter.count <= set.order ? 66 : 0; S.beep(counter.count <= set.order ? [660, 880] : [220], 0.07); paint(); at('line', slide, 0);
+        if (!going || over) return; if (!S.codeOk()) { counter.count--; return hud(`${NOCODE}<b>${eaten}</b>`); }
       },
       program(running, t) { stopAt = running ? null : t; },
     });
     paint();
-    const start = () => { counter.reset(); going = true; stopAt = null; paint(); };
+    const start = () => { counter.reset(); eaten = 0; slide = 0; phase = 'free'; going = true; stopAt = null; paint(); };
     S.side('당근 주문', number(set, 'order', 2, 12, 1, () => { if (!going) paint(); }));
     if (v) {
       S.code([block('hat', '프로그램이 시작될 때'), blank(), blank(), wrap('loop', [number(set, 'count', 1, 15), '번 반복하기'], blank(), blank())]);
