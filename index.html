@@ -270,12 +270,12 @@ header .pill { min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); 
       if (key.startsWith('motor') && Math.abs(net) > 300 && Math.abs(net) / c.travel > 0.9)
         return { key, mode: 'crank', rest: c.first };
       const up = c.max - c.first >= c.first - c.min ? c.max : c.min;
-      return { key, mode: 'swing', rest: c.first, span: up - c.first };
+      return { key, mode: 'swing', rest: c.first, span: up - c.first, tall: (c.max - c.min) / Math.abs(up - c.first) };
     }
   }
 
   class RepCounter {
-    constructor(cal) { this.cal = { ...cal }; this.waiting = false; this.reset(); }
+    constructor(cal) { this.cal = { ...cal }; this.tall = cal.tall || 1; this.waiting = false; this.reset(); } // tall: 한 번에 올라오는 높이. 게임을 다시 해도 이어서 쓴다
     /* "준비됐어요"를 누른 뒤 허브가 코드로 움직이기 전까지는 가만히 있는다. 그동안의 자세를 누운 자세로 삼는다. */
     arm() { this.reset(); this.waiting = true; this.laid = null; }
     raw(values) { return this.cal.key in values ? this.height(values[this.cal.key]) : 0; }
@@ -286,10 +286,17 @@ header .pill { min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); 
       return (v - c.rest) / c.span;
     }
     /* 올라온 순간 1번으로 센다. 바로 앞의 가장 낮은 곳에서 전체의 30% 넘게 올라와야 한다. */
-    feed(values, t, driven = true) {
+    feed(values, t, code = null) {
       if (!(this.cal.key in values)) return false;
       const v = values[this.cal.key];
-      if (this.waiting) { if (!driven || this.laid === null) this.cal.rest = this.laid = v; if (!driven) return false; this.waiting = false; this.low = this.high = 0; } // 움직이기 바로 전의 자세가 바닥이다
+      if (this.waiting) {
+        /* 우리 코드가 모터에 힘을 주어 정말로 움직일 때만 시작한다. 앞에 돌던 프로그램을 끄거나 손으로 건드려서 흔들린 것은 지나간다. */
+        if (this.laid === null) { this.laid = v; this.starts = code ? code.starts : 0; }
+        const mine = !code || (code.running !== false && (code.power || code.starts > this.starts));
+        if (!mine) this.laid = v;
+        if (!mine || Math.abs(v - this.laid) < (this.cal.key.startsWith('motor') ? 4 : 40)) return false;
+        this.cal.rest = this.laid; this.waiting = false; this.low = this.high = 0;
+      }
       if (this.cal.mode === 'swing' && this.count === 0 && this.height(v) < 0) { this.cal.rest = v; this.low = 0; } // 더 낮게 누우면 그 자리가 바닥이다
       const h = this.height(v);
       if (this.prev === null || Math.abs(h - this.prev) > 0.04) { if (this.prev !== null) this.lastMove = t; this.prev = h; }
@@ -331,9 +338,9 @@ header .pill { min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); 
   /* 아이의 코드가 모형을 움직였는지. 허브가 "프로그램 시작"을 알렸거나 모터가 스스로 힘을 쓰고 있을 때만 참이다.
      손으로 모형을 흔들어서는 게임이 진행되지 않는다. */
   class CodeWatch {
-    constructor() { this.running = null; this.drivenAt = null; }
-    program(running) { this.running = running; }
-    feed(devices, t) { if (devices.some((d) => d.kind === 'motor' && d.power)) this.drivenAt = t; }
+    constructor() { this.running = null; this.drivenAt = null; this.starts = 0; this.power = false; }
+    program(running) { if (running) this.starts++; this.running = running; }
+    feed(devices, t) { this.power = devices.some((d) => d.kind === 'motor' && d.power); if (this.power) this.drivenAt = t; }
     ok(t) { return this.running === true || (this.drivenAt !== null && t - this.drivenAt < 1500); }
   }
   /* 모터가 얼마나 돌았는지로 센다(한 바퀴가 한 번). 어느 쪽으로 돌아도, 반 바퀴씩 끊어 돌아도 된다. */
@@ -607,7 +614,7 @@ window.Starlab = (function () {
       const v = link.channels.update(m.devices);
       if (link.touch.feed(m.devices, t) && view.tap) view.tap(t);
       if (link.calibrator) link.calibrator.feed(v, t);
-      else if (link.counter && link.counter.feed(v, t, link.code.ok(t)) && view.rep) view.rep(t);
+      else if (link.counter && link.counter.feed(v, t, link.code) && view.rep) view.rep(t);
       const mine = link.code.ok(t);
       for (const k in link.counters) { const r = link.counters[k].feed(v, t, mine); if (r === 'turn' && view.turn) view.turn(k, t); if (r === 'hand' && view.nocode) view.nocode(t); }
       for (const k in link.sensors) { const r = link.sensors[k].feed(m.devices, t); if (r && view[k]) view[k](r, t); }
@@ -953,7 +960,7 @@ window.Starlab = (function () {
   const NOCODE = '우리 코드가 레오를 움직여야 해요!';
 
   function menu() {
-    S.link.counter.reset(); S.settle();
+    S.link.counter.arm(); S.settle();
     S.show({ frame() { at('hero', 500, GROUND - S.follow() * 220); } });
     S.draw(backdrop() + `<ellipse cx="500" cy="${GROUND}" rx="62" ry="13" fill="${C.shade}"/><g id="hero">${rabbit()}</g>`);
     hud('무엇을 할까요?');
@@ -966,11 +973,11 @@ window.Starlab = (function () {
 
   // ---------- 당근 딱 맞게: 반복하는 수를 코딩한다 ----------
   function carrots() {
-    const counter = S.link.counter, v = S.link.virtual; counter.reset(); S.settle();
+    const counter = S.link.counter, v = S.link.virtual; counter.arm(); S.settle();
     const X = 400, TOP = 118; let going = false, over = false, stopAt = null, slide = 0, h = 0;
     /* 차례: 레오가 올라온다 → 토끼가 꼭대기까지 뜬다 → 그때 당근이 사라진다 → 토끼가 내려온다 → 다음 당근이 온다.
        모형이 센 수(counter.count)와 토끼가 먹은 수(eaten)를 따로 둔다. */
-    let eaten = 0, phase = 'free', topAt = 0, peak = 0, tall = 1, rise = 0, seen = 0, last = null;
+    let eaten = 0, phase = 'free', topAt = 0, peak = 0, rise = 0, seen = 0, last = null;
     const paint = () => {
       const left = Math.max(0, set.order - eaten), full = eaten > set.order;
       S.draw(backdrop() + `<path d="M${X - 60} 84 H1000" stroke="${C.sky}" stroke-width="4"/>
@@ -984,11 +991,11 @@ window.Starlab = (function () {
        빨리 움직여도 밀리지 않도록, 레오가 벌써 내려가고 있으면 꼭대기에서 기다리지 않는다. */
     const jump = (t) => {
       const dt = last === null ? 16 : Math.min(60, t - last), go = (to, ms) => { h += (to - h) * (1 - Math.exp(-dt / ms)); }; last = t;
-      const now = counter.waiting ? 0 : Math.max(0, counter.raw(S.link.channels.val) - counter.floor), leo = Math.min(1, now / tall);
-      if (counter.count > seen) { if (seen && rise > 0.4) tall = rise; seen = counter.count; rise = 0; } rise = Math.max(rise, now);
+      const now = counter.waiting || S.link.code.running === false ? 0 : Math.max(0, counter.raw(S.link.channels.val) - counter.floor), leo = Math.min(1, now / counter.tall);
+      if (counter.count > seen) { seen = counter.count; rise = 0; } rise = Math.max(rise, now); if (seen && rise > 0.4 && now < rise * 0.6) counter.tall = rise;
       if (phase === 'free' && going && counter.count > eaten) { phase = h > 0.6 && leo < 0.6 ? 'down' : 'up'; peak = 0; }
       if (phase === 'up') {
-        peak = Math.max(peak, leo); const top = leo > 0.94 || leo < peak - 0.04 || (counter.lastMove && t - counter.lastMove > 200);
+        peak = Math.max(peak, leo); const top = leo > 0.94 || leo < peak - 0.04 || (counter.lastMove && t - counter.lastMove > 400);
         go(top ? 1 : Math.max(h, leo), top ? 25 : 40); if (h > 0.96) { h = 1; bite(); phase = 'top'; topAt = t; }
       } else if (phase === 'top') { if (t - topAt > 100 || (leo < 0.8 && t - topAt > 30)) phase = 'free'; }
       else if (phase === 'down') { go(0, 30); if (h < 0.35) { phase = 'up'; peak = 0; } }
@@ -1033,7 +1040,7 @@ window.Starlab = (function () {
   }
   function together() {
     if (arrived()) return party();
-    const { counter, touch, virtual, hub } = S.link; counter.reset(); touch.reset(); S.settle(); goalShow();
+    const { counter, touch, virtual, hub } = S.link; counter.arm(); touch.reset(); S.settle(); goalShow();
     let going = false, over = false, t0 = null, mine = 0, shown = null, scold = 0;
     const move = tripBoard(); move(0);
     $('scene').insertAdjacentHTML('beforeend', `<g transform="translate(440 482)"><rect width="330" height="32" rx="16" fill="#fff" stroke="${C.ink}" stroke-width="4"/><rect id="tempo" x="4" y="4" width="0" height="24" rx="12" fill="${C.orange}"/></g><g id="hand" transform="translate(396 508) scale(.6)"></g>`);
