@@ -2331,7 +2331,7 @@ window.Starlab = (function () {
     S.cards(STAGES.map((g, i) => ({ name: `${i + 1}단계`, sub: g.together, note: '방 번호가 나와요', pic: g.pic, open: g.teacher })), 'five'); S.button('단계 고르기', stages, 'link');
   }
   window.ParkStages = stages;
-  S.add({ id: 'park', name: '달나라 놀이공원', sub: '우리 코드로 놀이공원을 열어요', note: '네 단계 게임', pic: `<g transform="translate(0 -6) scale(.6)">${wheel()}</g>`, open: stages });
+  S.games.unshift({ id: 'park', name: '달나라 놀이공원', sub: '우리 코드로 놀이공원을 열어요', note: '네 단계 게임', pic: `<g transform="translate(0 -6) scale(.6)">${wheel()}</g>`, open: stages });
 })();
 </script>
 <script>Starlab.begin();</script>
