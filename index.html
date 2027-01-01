@@ -88,6 +88,10 @@ header .pill { min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); 
 .hubkey { width: 132px; height: 132px; border-radius: 50%; background: #1f6fd6; color: #fff; border: 6px solid var(--ink); font-size: 24px; line-height: 1.15; touch-action: manipulation; }
 .code .light { background: #6b3fa0; }
 .code .wait { background: #a86f00; }
+.side.hands, .side:has(.hand) { flex: 0 1 620px; }
+.hand { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; font-size: 18px; text-align: left; }
+.hand input { flex: 1; min-width: 110px; height: 40px; accent-color: #0f8a7f; }
+.hand button { flex: 1; min-height: 44px; border-radius: 10px; background: #fff; border: 2px solid var(--ink); font-size: 16px; }
 .swap { min-height: 44px; padding: 0 12px; border-radius: 22px; background: #fff; color: var(--ink); }
 .pixels { flex: none; width: 238px; padding: 4px; background: #43266b; border-radius: 10px; line-height: 0; font-size: 0; }
 .pixels button { display: inline-block; width: 44px; height: 44px; margin: 1px; border-radius: 8px; background: #5b3f8f; }
@@ -195,7 +199,7 @@ header .pill { min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); 
       if (id === 0x00) list.push({ kind: 'battery', percent: u8[i + 1] });
       if (id === 0x01) list.push({ kind: 'tilt', pitch: v.getInt16(i + 5, true), roll: v.getInt16(i + 7, true), accel: [9, 11, 13].map((k) => v.getInt16(i + k, true)) });
       if (id === 0x02) list.push({ kind: 'light', pixels: Array.from(u8.subarray(i + 1, i + 26)) });
-      if (id === 0x0a) list.push({ kind: 'motor', port: u8[i + 1], angle: v.getInt16(i + 3, true), power: v.getInt16(i + 5, true), speed: v.getInt8(i + 7), position: v.getInt32(i + 8, true) });
+      if (id === 0x0a) list.push({ kind: 'motor', port: u8[i + 1], type: u8[i + 2], angle: v.getInt16(i + 3, true), power: v.getInt16(i + 5, true), speed: v.getInt8(i + 7), position: v.getInt32(i + 8, true) });
       if (id === 0x0b) list.push({ kind: 'force', port: u8[i + 1], value: u8[i + 2], pressed: u8[i + 3] === 1 });
       if (id === 0x0c) list.push({ kind: 'color', port: u8[i + 1], color: v.getInt8(i + 2) });
       if (id === 0x0d) list.push({ kind: 'distance', port: u8[i + 1], mm: v.getInt16(i + 2, true) });
@@ -213,8 +217,8 @@ header .pill { min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); 
     const p = [0x00, 100], put = (n, fill) => { const b = new DataView(new ArrayBuffer(n)); fill(b); p.push(...new Uint8Array(b.buffer)); };
     if (x.accel) put(21, (b) => { b.setUint8(0, 0x01); x.accel.forEach((a, k) => b.setInt16(9 + k * 2, a, true)); });
     if (x.light) p.push(0x02, ...x.light);
-    for (const m of x.motors || []) put(12, (b) => { b.setUint8(0, 0x0a); b.setUint8(1, m.port); b.setUint8(2, 0x30); b.setInt16(3, m.angle, true); b.setInt16(5, m.power || 0, true); b.setInt8(7, m.speed || 0); b.setInt32(8, m.position, true); });
-    if (x.touch) p.push(0x0b, x.touch.port, x.touch.pressed ? 60 : 0, x.touch.pressed ? 1 : 0);
+    for (const m of x.motors || []) put(12, (b) => { b.setUint8(0, 0x0a); b.setUint8(1, m.port); b.setUint8(2, m.type || 0x30); b.setInt16(3, m.angle, true); b.setInt16(5, m.power || 0, true); b.setInt8(7, m.speed || 0); b.setInt32(8, m.position, true); });
+    if (x.touch) p.push(0x0b, x.touch.port, x.touch.value === undefined ? (x.touch.pressed ? 60 : 0) : x.touch.value, x.touch.pressed ? 1 : 0);
     if (x.color) put(9, (b) => { b.setUint8(0, 0x0c); b.setUint8(1, x.color.port); b.setInt8(2, x.color.value); });
     if (x.distance) put(4, (b) => { b.setUint8(0, 0x0d); b.setUint8(1, x.distance.port); b.setInt16(2, x.distance.mm, true); });
     return [0x3c, p.length & 255, p.length >> 8, ...p];
@@ -490,7 +494,7 @@ header .pill { min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); 
       this.reader = new P.FrameReader(onMessage); this.model = model; this.axes = {};
       const axes = model.axes || { main: model.motors || [{ port: 0, sign: 1 }] };
       for (const k in axes) this.axes[k] = { motors: axes[k], angle: 0, goal: 0, v: 0, power: 0 };
-      this.stacks = []; this.running = false; this.touch = false; this.color = -1; this.mm = -1; this.light = Array(25).fill(0); this.air = -1; this.vars = {};
+      this.stacks = []; this.running = false; this.touch = false; this.color = -1; this.mm = -1; this.light = Array(25).fill(0); this.air = -1; this.vars = {}; this.hand = { large: 0, medium: 0, force: 0, distance: -1, color: -1 }; // hand: 손으로 만지는 부품 값(model.lab)
     }
     start() { let last = Date.now(); this.timer = setInterval(() => { const t = Date.now(); this.tick(Math.min(500, t - last)); last = t; }, TICK); this.tick(); }
     close() { clearInterval(this.timer); }
@@ -545,6 +549,7 @@ header .pill { min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); 
       if (m.touch !== undefined) x.touch = { port: m.touch, pressed: this.touch };
       if (m.color !== undefined) x.color = { port: m.color, value: this.color };
       if (m.distance !== undefined) x.distance = { port: m.distance, mm: this.mm };
+      if (m.lab) { const q = this.hand; x.motors.push({ port: 0, type: 0x31, angle: wrap(q.large), position: q.large }, { port: 1, type: 0x30, angle: wrap(q.medium), position: q.medium }); x.touch = { port: 2, value: q.force, pressed: q.force > 0 }; x.distance = { port: 3, mm: q.distance }; x.color = { port: 4, value: q.color }; }
       if (m.imu) x.accel = this.air > 0 ? [40, 60, 30] : this.air > -0.1 ? [300, 2100, 200] : [0, 1000, 20];
       if (m.light) x.light = this.light;
       this.emit(P.deviceNotification(x));
@@ -612,6 +617,13 @@ window.Starlab = (function () {
       o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.16, t); g.gain.exponentialRampToValueAtTime(0.001, t + each * 1.6);
       o.connect(g).connect(audio.destination); o.start(t); o.stop(t + each * 1.7);
     });
+  }
+
+  /* 악기 소리 하나. to는 소리가 내려갈 높이(북) */
+  function tone(f, { sec = 0.4, vol = 0.2, type = 'triangle', to = 0 } = {}) {
+    if (!soundOn || !audio) return; const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+    o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + sec); g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(0.001, t + sec);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + sec + 0.05);
   }
 
   // ---------- 저장 (이 컴퓨터 안에만) ----------
@@ -789,7 +801,7 @@ window.Starlab = (function () {
     fresh(); home();
     (function loop() { try { if (view.frame) view.frame(now()); } finally { requestAnimationFrame(loop); } })();
   }
-  return { PORT, link, games, add: (g) => games.push(g), begin, home, prepare, connect, connectScreen, warmUp, partCheck, disconnect, show, draw, hud, button, line, clear, popup, say, at, cards, number, timePick, secText, TIMES, block, blank, wrap, code, side, beep, follow, settle, load, save, now, codeOk: () => link.code.ok(now()), isView: (v) => view === v };
+  return { PORT, link, games, add: (g) => games.push(g), begin, home, prepare, connect, connectScreen, warmUp, partCheck, disconnect, show, draw, hud, button, line, clear, popup, say, at, cards, number, timePick, secText, TIMES, block, blank, wrap, code, side, beep, tone, follow, settle, load, save, now, codeOk: () => link.code.ok(now()), isView: (v) => view === v };
 })();
 </script>
 <script>
@@ -1125,7 +1137,7 @@ window.Starlab = (function () {
   }
   /* 아이 화면이 지금 보여 줄 상태. 다른 단계의 방이면 'other' */
   const stateOf = (room, stage) => (!room.alive ? 'lost' : room.now.w !== stage ? 'other' : room.now.p);
-  const placeOf = (w) => (w > 10 ? `여러분은 할 수 있어요 ${w - 10}단계` : `피트니스 가젯 ${w}단계`), otherText = (room) => `선생님은 ${placeOf(room.now.w)}를 해요.<br>그 단계로 들어가요`; // 놀이공원 단계는 11부터
+  const placeOf = (w) => (w === 19 ? '여러분은 할 수 있어요 1단계 타겟 맞추기' : w > 10 ? `여러분은 할 수 있어요 ${w - 10}단계` : `피트니스 가젯 ${w}단계`), otherText = (room) => `선생님은 ${placeOf(room.now.w)}를 해요.<br>그 단계로 들어가요`; // 놀이공원 단계는 11부터
   /* 선생님 화면의 글: 하는 동안은 남은 시간, 끝나면 모자란 만큼 */
   const clockText = (room, unit) => (room.up ? `시간이 다 됐어요!<br>${room.goal - room.total}${unit} 남았어요` : room.state === 'play' && room.limit ? `남은 시간 ${S.secText(room.left) === '무제한' ? '0초' : S.secText(room.left)}` : `${room.here}명 들어왔어요`);
   const leftText = (room) => (room.now.l === null || room.now.l === undefined ? '' : `<br>남은 시간 ${room.now.l ? S.secText(room.now.l) : '0초'}`);
@@ -1554,7 +1566,7 @@ window.Starlab = (function () {
   /* 단계의 첫 화면: 두 가지 활동을 고른다 */
   window.FitnessMenu = function (stage, scene, frame, items) {
     if (S.link.virtual && S.link.hub) S.link.hub.stop();
-    S.show({ frame }); S.draw(scene); hud('무엇을 할까요?'); S.cards(items);
+    S.show({ frame }); S.draw(scene); hud('무엇을 할까요?'); S.cards(items, items.length > 5 ? 'eight' : '');
     button('단계 고르기', stage.back, 'go second'); if (!S.link.virtual && stage.parts.length) button('줄 다시 확인하기', () => S.partCheck(stage, stage.menu), 'go second');
   };
 })();
@@ -2033,12 +2045,243 @@ window.Starlab = (function () {
 })();
 </script>
 <script>
+/* 다섯 부품 그림(1단계 1차시). 모두 직접 그린 도형이다. 가운데가 (0,0), 너비 120쯤 */
+(function (root) {
+  const { C } = root.Fitness, P = root.Park, ln = (w = 4) => `stroke="${C.ink}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"`;
+  const disc = (r, turn) => `<circle r="${r}" fill="#dfe8ff"/><g transform="rotate(${turn.toFixed(1)})"><circle r="${r * 0.2}" fill="${C.azure}"/><path d="M0 ${-r * 0.42} V${-r * 0.9}" stroke="${C.red}" stroke-width="${r * 0.2}"/></g>`;
+  const ART = {
+    large: (v = 0) => `<g ${ln()}><rect x="-50" y="-58" width="100" height="116" rx="14" fill="${C.azure}"/><rect x="-50" y="36" width="100" height="22" rx="8" fill="#fff"/><g transform="translate(0 -10)">${disc(40, v)}</g></g>`,
+    medium: (v = 0) => `<g ${ln()}><rect x="-32" y="-44" width="64" height="92" rx="11" fill="${C.azure}"/><rect x="-32" y="30" width="64" height="18" rx="7" fill="#fff"/><g transform="translate(0 -12)">${disc(25, v)}</g></g>`,
+    force: (v = 0) => `<g ${ln()}><rect x="-26" y="${(-52 + v * 0.16).toFixed(1)}" width="52" height="44" rx="9" fill="#3a4157"/><path d="M-10 ${(-36 + v * 0.16).toFixed(1)} h20 M0 ${(-46 + v * 0.16).toFixed(1)} v20" stroke="#fff" stroke-width="5"/><rect x="-44" y="-22" width="88" height="64" rx="11" fill="#fff"/><circle cx="-24" cy="26" r="5" fill="${C.ink}" stroke="none"/><circle cx="24" cy="26" r="5" fill="${C.ink}" stroke="none"/></g>`,
+    distance: () => `<g ${ln()}><rect x="-60" y="-32" width="120" height="64" rx="14" fill="#fff"/>${[-30, 30].map((x) => `<circle cx="${x}" r="23" fill="#3a4157"/><circle cx="${x}" r="13" fill="#6d7690"/><circle cx="${x - 5}" cy="-6" r="4" fill="#fff" stroke="none"/>`).join('')}</g>`,
+    color: (c) => `<g ${ln()}><rect x="-42" y="-42" width="84" height="84" rx="14" fill="#fff"/><circle r="30" fill="#3a4157"/><circle r="18" fill="${c || '#dfe8ff'}"/></g>`,
+  };
+  const KIND = { large: ['라지 모터', '#1f6fd6'], medium: ['미디엄 모터', '#3f8fe8'], force: ['포스 센서', '#a86f00'], distance: ['거리 센서', '#0f8a7f'], color: ['컬러 센서', '#6c4bd8'] };
+  const HUE = { red: ['빨강', '#e8453c'], yellow: ['노랑', '#ffd23f'], green: ['초록', '#3bb54a'], blue: ['파랑', '#3f8fe8'] };
+  Object.assign(P, { PART: ART, KIND, HUE });
+})(typeof window === 'undefined' ? module.exports : window);
+</script>
+<script>
+/* 놀이공원 1단계 1차시: 다섯 부품(라지 모터, 미디엄 모터, 포스·거리·컬러 센서)을 손으로 만져 알아보고, 센서로 연주하고, 부품마다 과녁을 맞힌다.
+   어느 자리에 꽂아도 부품의 종류로 알아본다. 코드 없이 손으로 하는 게임이라 프로그램이 돌지 않아도 된다. */
+(function () {
+  const S = window.Starlab, { C, star, rabbit, lights, moonland } = Fitness, { park, PART, KIND, HUE, FACE } = Park, { button, line, at, hud } = S, $ = (id) => document.getElementById(id);
+  const KEYS = ['large', 'medium', 'force', 'distance', 'color'], SEE = { 9: 'red', 7: 'yellow', 6: 'green', 5: 'green', 3: 'blue', 4: 'blue' }, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), pick = (a) => a[Math.floor(Math.random() * a.length)], turn360 = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
+  const T = (x, y, size, s, fill = '#fff', more = '') => `<text x="${x}" y="${y}" text-anchor="middle" font-size="${size}" font-family="Jua, NanumSquareRound, sans-serif" fill="${fill}" ${more}>${s}</text>`;
+  const set = (id, s) => { const e = $(id); if (e && e.dataset.s !== s) { e.dataset.s = s; e.innerHTML = s; } };
+
+  /* 지금 꽂힌 부품과 값. 모터는 종류(라지 0x31, 그 밖은 미디엄)로 나눈다. 같은 종류가 둘이면 먼저 꽂힌 것을 쓴다. */
+  class PartsWatch {
+    constructor() { this.p = {}; this.turn = {}; this.raw = {}; this.tryColor = null; this.hue = null; }
+    feed(devices) {
+      const next = {}; let fresh = null;
+      for (const d of devices) {
+        const k = d.kind === 'motor' ? (d.type === 0x31 ? 'large' : 'medium') : PART[d.kind] ? d.kind : null; if (!k) continue;
+        if (d.kind === 'motor') { if (d.port in this.raw) this.turn[d.port] += turn360(d.angle - this.raw[d.port]); else this.turn[d.port] = 0; this.raw[d.port] = d.angle; }
+        if (next[k] && this.p[k] && this.p[k].port === next[k].port) continue; next[k] = { ...d, turn: this.turn[d.port] };
+      }
+      const c = next.color ? SEE[next.color.color] || null : null; if (c === this.tryColor) this.hue = c; this.tryColor = c; if (next.color) next.color.hue = this.hue;
+      for (const k of KEYS) if (next[k] && !this.p[k]) fresh = k; this.p = next; return fresh;
+    }
+  }
+  Motion.PartsWatch = PartsWatch;
+  const P = () => (S.link.sensors.parts ? S.link.sensors.parts.p : {});
+
+  // ---------- 허브 없이 연습할 때 쓰는 손 ----------
+  function hands(hub, only = KEYS) {
+    const h = hub.hand, out = [];
+    for (const k of KEYS) {
+      if (!only.includes(k)) continue;
+      if (k === 'color') { const d = document.createElement('div'); d.className = 'hand'; d.append(KIND.color[0]); for (const c of [null, ...Object.keys(HUE)]) { const b = document.createElement('button'); b.type = 'button'; b.textContent = c ? HUE[c][0] : '없음'; if (c) b.style.background = HUE[c][1]; b.onclick = () => { h.color = { red: 9, yellow: 7, green: 6, blue: 3 }[c] || -1; }; d.append(b); } out.push(d); continue; }
+      const [a, b, step] = { large: [-180, 540, 5], medium: [-2160, 2160, 15], force: [0, 100, 1], distance: [4, 60, 0.5] }[k], l = document.createElement('label'), i = document.createElement('input');
+      l.className = 'hand'; i.type = 'range'; i.min = a; i.max = b; i.step = step; i.value = k === 'distance' ? 60 : h[k]; i.dataset.part = k; i.oninput = () => { h[k] = k === 'distance' ? (+i.value >= 60 ? -1 : i.value * 10) : +i.value; }; l.append(KIND[k][0], i); out.push(l);
+    }
+    return out;
+  }
+  const handBox = (only) => { if (!S.link.virtual) return; const s = S.side(...hands(S.link.hub, only)); s.classList.add('hands'); return s; };
+  const need = (ks) => { const no = ks.filter((k) => !P()[k]); return no.length ? `${no.map((k) => KIND[k][0]).join(', ')}를 꽂아 주세요` : ''; };
+
+  // ---------- 부품 탐험 ----------
+  const TEST = {
+    large: [['3시에 맞추기', (d) => Math.abs(turn360(d.angle - 90)) < 8], ['한 바퀴 돌리기', (d, m) => m.hi - m.lo > 350]],
+    medium: [['한 바퀴 돌리기', (d, m) => m.hi - m.lo > 350], ['다섯 바퀴 돌리기', (d, m) => m.hi - m.lo > 1780]],
+    force: [['살살 (40 아래)', (d, m) => m.soft], ['꾹 (80 위)', (d, m) => m.hard]],
+    distance: [['10cm보다 가까이', (d) => d.mm > 0 && d.mm < 100], ['40cm보다 멀리', (d, m) => m.near && d.mm > 400]],
+    color: [['두 가지 색', (d, m) => m.hues.size > 1], ['네 가지 색', (d, m) => m.hues.size > 3]],
+  };
+  const SAY = {
+    large: (d) => `${(Math.round(((d.angle % 360) + 360) % 360 / 30) % 12) || 12}시 쪽`, medium: (d, m) => `${(Math.abs(d.turn - m.zero) / 360).toFixed(1)}바퀴`, force: (d) => `세기 ${d.value}`, distance: (d) => (d.mm > 0 ? `${Math.round(d.mm / 10)}cm` : '안 보여요'), color: (d) => (d.hue ? HUE[d.hue][0] : '색 없음'),
+  };
+  const art = (k, d) => PART[k](!d ? 0 : k === 'large' || k === 'medium' ? d.angle : k === 'force' ? d.value : d.hue ? HUE[d.hue][1] : '');
+  function explore() {
+    const mem = {}, ok = {}; let over = false, count = -1;
+    for (const k of KEYS) { mem[k] = { hi: -1e9, lo: 1e9, hues: new Set(), peak: 0, zero: P()[k] && P()[k].turn || 0 }; ok[k] = [0, 0]; }
+    const me = {
+      frame() {
+        let done = 0;
+        for (const k of KEYS) {
+          const d = P()[k], m = mem[k];
+          if (d) {
+            if (d.turn !== undefined) { m.hi = Math.max(m.hi, d.turn); m.lo = Math.min(m.lo, d.turn); }
+            if (k === 'force') { if (d.value > 4) m.peak = Math.max(m.peak, d.value); else if (m.peak) { if (m.peak <= 40) m.soft = 1; if (m.peak >= 80) m.hard = 1; m.peak = 0; } if (d.value >= 80) m.hard = 1; }
+            if (d.hue) m.hues.add(d.hue); if (d.mm > 0 && d.mm < 100) m.near = 1;
+            TEST[k].forEach(([, f], i) => { if (!ok[k][i] && f(d, m)) { ok[k][i] = 1; S.beep([784, 1047], 0.08); } });
+          }
+          set('pa_' + k, art(k, d)); set('pp_' + k, d ? T(0, 0, 24, `${S.PORT[d.port]} 자리`, C.yellow) : T(0, 0, 24, '꽂아 주세요', '#9fb0e6')); set('pv_' + k, T(0, 0, 31, d ? SAY[k](d, m) : '?'));
+          set('pc_' + k, TEST[k].map(([t], i) => `<circle cx="-68" cy="${i * 42 - 7}" r="13" fill="${ok[k][i] ? C.leaf : 'none'}" stroke="#fff" stroke-width="3"/>${ok[k][i] ? `<path d="M-74 ${i * 42 - 7} l5 5 8 -10" fill="none" stroke="#fff" stroke-width="4"/>` : ''}<text x="-48" y="${i * 42}" font-size="18" font-family="Jua, NanumSquareRound, sans-serif" fill="#fff">${t}</text>`).join(''));
+          if (ok[k][0] && ok[k][1]) done++;
+        }
+        if (done !== count) { count = done; hud(`다섯 부품을 만나요 · ${done} / 5`); if (done === 5 && !over) { over = true; S.beep([523, 659, 784, 1047], 0.12); setTimeout(() => { if (!S.isView(me)) return; S.popup('다섯 부품과 친구가 됐어요!', ['이제 센서로 연주하고, 과녁도 맞혀 봐요.'], 3); S.clear(); button('센서 연주하기', band); button('타겟 맞추기', shoot.open); button('한 번 더 탐험하기', explore, 'go second'); button('다른 것 하기', menu, 'link'); }, 1200); } }
+      },
+    };
+    S.show(me); S.draw(park() + '<rect width="1000" height="540" fill="#172352" opacity=".55"/>' + KEYS.map((k, i) => `<g transform="translate(${108 + i * 196} 0)"><rect x="-92" y="86" width="184" height="432" rx="20" fill="#26377c" stroke="${KIND[k][1]}" stroke-width="5"/>${T(0, 128, 27, KIND[k][0])}<g id="pp_${k}" transform="translate(0 160)"></g><g id="pa_${k}" transform="translate(0 246) scale(1.1)"></g><g id="pv_${k}" transform="translate(0 362)"></g><g id="pc_${k}" transform="translate(0 424)"></g></g>`).join(''));
+    handBox(); line(S.link.virtual ? '막대를 움직여 부품을 만져 보는 연습이에요.' : '부품을 하나씩 꽂고 손으로 돌리고, 누르고, 가리고, 색을 대 봐요. 아무 자리에 꽂아도 돼요.', 'small'); button('그만하기', menu, 'link');
+  }
+
+  // ---------- 센서 연주하기 ----------
+  const NOTE = [['도', 262], ['레', 294], ['미', 330], ['파', 349], ['솔', 392], ['라', 440], ['시', 494], ['높은 도', 523]], RAIN = ['#e8453c', '#f7892b', '#ffd23f', '#3bb54a', '#5db3d8', '#3f6fe8', '#a274c9', '#e8453c'];
+  const CHORD = { red: [262, 330, 392], yellow: [349, 440, 523], green: [392, 494, 587], blue: [440, 523, 659] }, BOX = [262, 262, 392, 392, 440, 440, 392, 0, 349, 349, 330, 330, 294, 294, 262, 0, 392, 392, 349, 349, 330, 330, 294, 0, 392, 392, 349, 349, 330, 330, 294, 0, 262, 262, 392, 392, 440, 440, 392, 0, 349, 349, 330, 330, 294, 294, 262, 0]; // 작은 별
+  const zone = (mm) => (mm >= 50 && mm < 450 ? Math.floor((mm - 50) / 50) : -1);
+  const play = (e, shift = 1) => { if (e.k === 'distance') S.tone(NOTE[e.v][1] * shift * 2, { sec: 0.5 }); if (e.k === 'force') S.tone(e.v ? 110 : 190, { sec: e.v ? 0.4 : 0.16, vol: e.v ? 0.6 : 0.25, type: 'sine', to: e.v ? 42 : 120 }); if (e.k === 'color') CHORD[e.v].forEach((f) => S.tone(f * shift, { sec: 0.7, vol: 0.1 })); if (e.k === 'medium') S.tone(e.v * shift * 2, { sec: 0.35, vol: 0.13, type: 'sine' }); };
+  const nameOf = (e) => (e.k === 'distance' ? NOTE[e.v][0] : e.k === 'force' ? (e.v === 1 ? '쿵!' : e.v === 0 ? '톡' : '북') : e.k === 'color' ? HUE[e.v][0] : '또르르');
+  const icon = (e) => (e.k === 'distance' ? `<rect x="-15" y="-19" width="30" height="38" rx="8" fill="${RAIN[e.v]}" stroke="${C.ink}" stroke-width="3"/>` : e.k === 'force' ? `<circle r="${e.v ? 20 : 13}" fill="#a86f00" stroke="${C.ink}" stroke-width="3"/>` : e.k === 'color' ? `<rect x="-19" y="-19" width="38" height="38" rx="7" fill="${HUE[e.v][1]}" stroke="${C.ink}" stroke-width="3"/>` : `<g transform="scale(.42)">${PART.medium(0)}</g>`);
+  /* 악보 만들기: 세 센서를 돌아가며 쓰고, 같은 것이 이어 나오지 않는다 */
+  const LEVEL = { 1: { n: 8, sec: 0, name: '천천히' }, 2: { n: 10, sec: 7, name: '보통' }, 3: { n: 12, sec: 4, name: '빠르게' } };
+  function score(lv) {
+    const out = [], kinds = ['distance', 'force', 'color']; let last = '';
+    while (out.length < LEVEL[lv].n) {
+      const k = out.length < 3 ? kinds[out.length] : lv === 3 && out.length % 5 === 4 ? 'medium' : pick(kinds), v = k === 'distance' ? pick(lv === 1 ? [0, 2, 4, 7] : [0, 1, 2, 3, 4, 5, 6, 7]) : k === 'force' ? (lv === 1 ? 2 : pick([0, 1])) : k === 'color' ? pick(Object.keys(HUE)) : 0; if (k + v === last) continue; last = k + v; out.push({ k, v });
+    } return out;
+  }
+  function band(lv = 0) {
+    lv = lv > 0 ? lv : 0; const list = lv ? score(lv) : []; let i = 0, got = 0, over = false, due = null, lastHue = null, zin = -1, ztry = -1, zn = 0, press = null, mt = null, mi = 0, mrun = 0, lt = null, shift = 1, tell = '', flash = {}, log = [], started = !lv, missing = '', song = null, shake = 0;
+    const cards = () => set('score', list.map((e, j) => { const w = Math.min(76, 900 / list.length), x = 500 + (j - (list.length - 1) / 2) * w, on = j === i && !over; return `<g transform="translate(${x.toFixed(0)} 112)"><rect x="${-w / 2 + 3}" y="-40" width="${w - 6}" height="88" rx="12" fill="${e.hit ? '#2c8a55' : e.miss ? '#4a5583' : on ? '#fff' : '#26377c'}" stroke="${on ? C.yellow : '#fff'}" stroke-width="${on ? 6 : 2}"/><g transform="translate(0 -12)">${icon(e)}</g>${T(0, 37, 19, nameOf(e), on ? C.ink : '#fff')}</g>`; }).join(''));
+    const heard = (e, t) => {
+      play(e, shift); flash[e.k] = t; if (!lv || over || !started) return; const w = list[i]; log.push({ ...e, t });
+      const right = w.k === e.k && (w.k === 'medium' ? (mrun += 1) >= 6 : w.k === 'force' ? w.v === 2 || w.v === e.v : w.v === e.v);
+      if (right) { w.hit = 1; if (w.k === 'force') w.v = e.v; got++; step(t); } else if (w.k === e.k && w.k !== 'medium') { shake = t; tell = `${nameOf(e)}! ${w.k === 'distance' ? (e.v < w.v ? '손을 더 멀리' : '손을 더 가까이') : w.k === 'force' ? (w.v ? '더 세게 눌러요' : '더 살살 눌러요') : `${nameOf(w)}을 대요`}`; }
+    };
+    const step = (t) => { i++; mrun = 0; tell = ''; due = lv && LEVEL[lv].sec ? t + LEVEL[lv].sec * 1000 : null; cards(); if (i >= list.length) finish(); };
+    const finish = () => { over = true; cards(); setTimeout(() => { if (!S.isView(me)) return; const r = got / list.length, n = r >= 0.9 ? 3 : r >= 0.6 ? 2 : got ? 1 : 0; S.popup(n > 2 ? '멋진 연주였어요!' : '연주를 마쳤어요!', [`${list.length}개 가운데 ${got}개를 맞혔어요.`], n); S.beep([523, 659, 784, 1047]); S.clear(); button('우리 연주 다시 듣기', () => { song = { at: S.now(), j: 0 }; $('pop').hidden = true; }); if (lv < 3) button(`${LEVEL[lv + 1].name} 연주에 도전`, () => band(lv + 1)); button('또 연주하기', () => band(lv), 'go second'); button('연주 고르기', () => band(), 'go second'); button('다른 것 하기', menu, 'link'); }, 900); };
+    const me = {
+      frame(t) {
+        const p = P(); missing = need(lv === 3 ? ['distance', 'force', 'color', 'medium'] : ['distance', 'force', 'color']);
+        if (song) { const q = list.filter((e) => e.hit); while (song.j < q.length && t > song.at + song.j * 380) { const e = q[song.j]; play(e.k === 'medium' ? { k: 'medium', v: 392 } : e); flash[e.k] = t; song.j++; } if (song.j >= q.length) song = null; }
+        else {
+          if (p.distance) { const z = zone(p.distance.mm); if (z === ztry) zn++; else { ztry = z; zn = 0; } if (zn > 5 && z !== zin) { zin = z; if (z >= 0) heard({ k: 'distance', v: z }, t); } }
+          if (p.force) { const v = p.force.value; if (press) { press.top = Math.max(press.top, v); if (!press.done && t - press.t > 170) { press.done = 1; heard({ k: 'force', v: press.top >= 55 ? 1 : 0 }, t); } if (v < 4) { if (!press.done) heard({ k: 'force', v: press.top >= 55 ? 1 : 0 }, t); press = null; } } else if (v >= 6) press = { t, top: v }; }
+          if (p.color) { const h = p.color.hue; if (h !== lastHue) { lastHue = h; if (h) heard({ k: 'color', v: h }, t); } }
+          if (p.medium) { if (mt === null) mt = p.medium.turn; while (Math.abs(p.medium.turn - mt) >= 45) { mt += Math.sign(p.medium.turn - mt) * 45; const f = BOX[mi++ % BOX.length]; if (f) heard({ k: 'medium', v: f }, t); else mrun++; } }
+          if (p.large) { if (lt === null) lt = p.large.turn; const s = clamp(Math.round((p.large.turn - lt) / 30), -12, 12); shift = Math.pow(2, s / 12); set('dial', `<g transform="scale(.8)">${PART.large(p.large.angle)}</g>` + T(0, 74, 22, s ? (s > 0 ? `높게 ${s}` : `낮게 ${-s}`) : '보통 높이')); }
+          if (due && !over && t > due) { list[i].miss = 1; S.tone(150, { sec: 0.2, vol: 0.12 }); step(t); }
+        }
+        const mm = p.distance ? p.distance.mm : -1; at('palm', 366, 470 - clamp(mm > 0 ? mm : 480, 40, 480) * 0.58);
+        for (let j = 0; j < 8; j++) { const e = $('n' + j); if (e) { const o = zin === j ? '1' : '.5'; if (e.getAttribute('opacity') !== o) e.setAttribute('opacity', o); } }
+        const big = (k) => 1 + 0.25 * Math.max(0, 1 - (t - (flash[k] || -9999)) / 260); at('drum', 560, 360, `scale(${big('force').toFixed(3)})`); at('chord', 730, 360, `scale(${big('color').toFixed(3)})`); at('mbox', 900, 250, `scale(${big('medium').toFixed(3)})`); set('chordart', PART.color(p.color && p.color.hue ? HUE[p.color.hue][1] : '')); set('mboxart', PART.medium(p.medium ? p.medium.angle : 0)); set('drumart', PART.force(p.force ? p.force.value : 0)); at('hero', 120, 500 - 60 * Math.max(0, 1 - (t - Math.max(...Object.values(flash), -9999)) / 260));
+        const left = due && !over ? ` (${Math.max(0, Math.ceil((due - t) / 1000))}초)` : '', s = missing ? missing : tell && t - shake < 1800 ? tell : over ? '우리 악단의 연주' : lv ? (list[i] ? `${{ distance: '손 높이', force: '북', color: '색', medium: '오르골을 반 바퀴 넘게' }[list[i].k]} ${list[i].k === 'medium' ? '돌려요' : nameOf(list[i])}${left}` : '') : '센서로 마음껏 연주해요'; if (me.say !== s) hud(me.say = s);
+      },
+    };
+    S.show(me); S.draw(park() + '<rect width="1000" height="540" fill="#172352" opacity=".45"/>' + '<g id="score"></g>' + NOTE.map(([n], j) => `<g id="n${j}" opacity=".5"><rect x="236" y="${412 - j * 29}" width="190" height="27" rx="7" fill="${RAIN[j]}"/>${T(276, 433 - j * 29, 20, n, j === 2 ? C.ink : '#fff')}</g>`).join('') + `<g transform="translate(331 482) scale(.75)">${PART.distance()}</g><g id="palm"><path d="M-46 0 q0 -13 14 -13 h74 q10 0 10 9 q0 9 -10 9 h-88z" fill="#ffd9b8" stroke="${C.ink}" stroke-width="4"/></g>
+      <g id="drum"><g id="drumart" transform="scale(1.3)"></g>${T(0, 92, 24, '톡 · 쿵 북')}</g><g id="chord"><g id="chordart" transform="scale(1.3)"></g>${T(0, 92, 24, '색 화음')}</g><g id="mbox"><g id="mboxart" transform="scale(.95)"></g>${T(0, 72, 22, '오르골')}</g><g id="dial" transform="translate(900 410)"></g><g id="hero">${`<g transform="scale(.85)">${rabbit()}</g>`}</g>`);
+    cards(); handBox();
+    if (lv) { const b = button('연주 시작', () => { b.remove(); started = true; due = LEVEL[lv].sec ? S.now() + LEVEL[lv].sec * 1000 : null; line('하얀 칸에 나온 것을 연주해요. 한 사람이 센서 하나씩!', 'small'); }); button('연주 고르기', () => band(), 'go second'); }
+    else { for (const n of [1, 2, 3]) button(`악보 보고 연주: ${LEVEL[n].name}`, () => band(n), n > 1 ? 'go second' : 'go'); line('손 높이는 도레미, 누르는 세기는 북, 색은 화음, 미디엄 모터는 오르골, 라지 모터는 음 높이예요.', 'small'); }
+    button('그만하기', menu, 'link');
+  }
+
+  // ---------- 타겟 맞추기 ----------
+  const CLUE = { red: ['소방차', '딸기', '토마토'], yellow: ['바나나', '병아리', '해바라기'], green: ['나뭇잎', '오이', '개구리'], blue: ['바다', '블루베리', '여름 하늘'] };
+  /* 과녁 하나: val 지금 값, want 목표, tol 맞은 것으로 볼 차이, full 과녁 끝까지의 차이, still 가만히 있는 것으로 볼 흔들림 */
+  const AIM = {
+    distance: (lv, two) => { const w = lv === 1 ? pick([10, 20, 30, 40]) : 7 + Math.floor(Math.random() * 42); return { text: `${w}cm`, how: '손을 이만큼 띄워요', want: w, tol: lv === 1 ? 3 : two ? 2.5 : 1.5, full: 20, still: 3, val: (d) => (d.mm > 0 && d.mm < 700 ? d.mm / 10 : null), now: (v) => `지금 ${Math.round(v)}cm` }; },
+    force: (lv, two) => { const w = lv === 1 ? pick([25, 75]) : pick([20, 30, 40, 50, 60, 70, 80]); return { text: `세기 ${w}`, how: w < 40 ? '살살 눌러요' : w < 65 ? '가운데만큼 눌러요' : '꾹 눌러요', want: w, tol: lv === 1 ? 15 : two ? 12 : 8, full: 60, still: 14, val: (d) => (d.value > 4 ? d.value : null), now: (v) => `지금 ${Math.round(v)}` }; },
+    large: (lv, two) => { const w = lv === 1 ? pick([3, 6, 9]) : 1 + Math.floor(Math.random() * 11); return { text: `${w}시`, how: '라지 모터를 시곗바늘처럼', want: w, tol: lv === 1 ? 0.5 : two ? 0.4 : 0.25, full: 5, still: 0.15, move: 0.6, val: (d) => w + turn360(d.angle - w * 30) / 30, now: (v) => `지금 ${((Math.round(v * 10) / 10 + 24) % 12 || 12).toFixed(1)}시` }; },
+    medium: (lv) => { const w = lv === 1 ? pick([2, 3]) : pick([3, 4, 5]); return { text: `${w}바퀴`, how: '미디엄 모터를 세면서 돌려요', want: w, tol: lv === 1 ? 0.2 : 0.1, full: 3, still: 0.03, move: 0.4, val: (d, zero) => Math.abs(d.turn - zero) / 360, now: (v) => `지금 ${v.toFixed(1)}바퀴` }; },
+    color: (lv) => { const w = pick(Object.keys(HUE)); return { text: lv === 1 ? HUE[w][0] : pick(CLUE[w]), how: lv === 1 ? '이 색을 찾아 대요' : '무슨 색일까요? 그 색을 대요', want: 0, tol: 0.1, full: 1, still: 0.1, val: (d) => (d.hue ? (d.hue === w ? 0 : 1) : null), now: (v, d) => (d.hue ? HUE[d.hue][0] : '') }; },
+  };
+  const BX = 690, BY = 306, BR = 176, rings = [[1, '#fff'], [0.78, '#e8453c'], [0.54, '#fff'], [0.3, '#ffd23f']].map(([r, c]) => `<circle r="${BR * r}" fill="${c}" stroke="${C.ink}" stroke-width="4"/>`).join('');
+  const aimState = { shots: [], hits: 0, order: [], shot: null, until: 0 };
+  const noRepeat = (k, lv, two) => { const last = (aimState.seen = aimState.seen || {}); let a; for (let i = 0; i < 8; i++) { a = AIM[k](lv, two); if (a.text !== last[k]) break; } last[k] = a.text; return { k, zero: (P()[k] || {}).turn || 0, past: [], ...a }; };
+  function nextShot(t) {
+    const have = KEYS.filter((k) => P()[k]), A = aimState, lv = A.hits < 5 ? 1 : A.hits < 10 ? 2 : 3; if (!have.length) { A.shot = null; return; }
+    if (!A.order.some((k) => have.includes(k))) { A.order = [...have]; for (let i = A.order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [A.order[i], A.order[j]] = [A.order[j], A.order[i]]; } }
+    const k = A.order.find((x) => have.includes(x)); A.order.splice(A.order.indexOf(k), 1); let ks = [k];
+    if (lv > 1 && A.hits % 3 === 2 && k !== 'medium') { const o = have.filter((x) => x !== k && x !== 'medium'); if (o.length) ks = [k, pick(o)]; } // 둘이 함께 맞추는 과녁
+    const blind = lv === 3 && ks.length === 1 && k !== 'color'; A.shot = { lv, blind, aims: ks.map((x) => noRepeat(x, lv, ks.length > 1)), born: t, hold: null, result: null };
+  }
+  const SCORE = { one: 5, two: 10, tight: 7 };
+  function shotFrame(me, t) {
+    const A = aimState; if (!A.shot) { if (me.going && !me.over) nextShot(t); return; }
+    const s = A.shot; if (s.result) { if (t > A.until) nextShot(t); return; }
+    let inAll = true, stillAll = true, err = 0;
+    for (const a of s.aims) {
+      const d = P()[a.k]; if (!d) { if (!a.lost) a.lost = t; if (t - a.lost > 2500) return nextShot(t); a.v = null; } else { a.lost = 0; a.v = a.val(d, a.zero); if (a.from === undefined) a.from = a.v; }
+      if (a.v === null) { a.past = []; inAll = stillAll = false; continue; }
+      if (a.move && Math.abs(a.v - a.from) >= a.move) a.moved = 1; const ready = !a.move || a.moved || (Math.abs(a.v - a.want) <= a.tol && !s.blind);
+      a.past.push([t, a.v]); const keep = a.move ? 1900 : 1300; while (a.past.length && t - a.past[0][0] > keep) a.past.shift();
+      const vs = a.past.map((x) => x[1]); if (!ready || t - a.past[0][0] < keep - 120 || Math.max(...vs) - Math.min(...vs) > a.still) stillAll = false;
+      if (!ready || Math.abs(a.v - a.want) > a.tol) inAll = false; err = Math.max(err, Math.abs(a.v - a.want) / a.tol);
+    }
+    const hit = (n, text) => { s.result = text; A.until = t + 1500; if (n && me.add(n, t, '')) { A.hits++; me.pop = t; } else if (!n) S.tone(170, { sec: 0.25, vol: 0.14 }); me.redraw(); };
+    if (s.blind) { if (stillAll) { const n = err <= 1.5 ? 10 : err <= 3 ? 7 : err <= 6 ? 3 : 0, a = s.aims[0]; hit(n, `${a.now(a.v).replace('지금 ', '')}! ${n === 10 ? '한가운데!' : n ? '가까워요!' : '아깝다!'}`); } }
+    else { const aim = s.lv === 1 ? 700 : 1000; if (inAll) { if (s.hold === null) s.hold = t; s.p = Math.min(1, (t - s.hold) / aim); if (s.p >= 1) hit(s.aims.length > 1 ? SCORE.two : s.lv === 1 ? SCORE.one : SCORE.tight, '명중!'); } else { s.hold = null; s.p = 0; } }
+  }
+  const kindsOf = (s) => s.aims.map((a) => a.k);
+  const shoot = FitnessTogether({
+    id: 19, no: 1, app: '여러분은 할 수 있어요', stages: () => window.ParkStages(), stage: null, menu: () => menu(), home: () => open(), title: '타겟 맞추기', unit: '점', goal: [300, 50, 3000, 50], seconds: 120, noCode: '', codeOk: () => true,
+    room: { name: '동시에 타겟 맞추기', goal: [500, 50, 9000, 50], run: '선생님 화면에서 셋, 둘, 하나가 끝나면 과녁이 나와요. 부품마다 한 사람씩 맡아요.', lift: (me, t) => Math.max(0, 1 - (t - (me.pop || -9999)) / 500) },
+    ready: ['다섯 부품을 모두 꽂고, 누가 무엇을 맡을지 정해요.', '과녁에 맞춘 채로 잠깐 멈추면 명중이에요. 맞힐수록 어려워져요!'], run: '나온 부품을 움직여 과녁 한가운데에 맞춰요.', from: '첫 명중', zero: '숫자를 보면서 천천히 맞춰 볼까요?', won: ['과녁을 모두 맞혔어요.', '오늘의 명사수는 우리 반!'],
+    scene: () => park() + `<rect width="1000" height="540" fill="#172352" opacity=".4"/><g transform="translate(${BX} ${BY})">${rings}<circle id="hold" r="${BR + 12}" fill="none" stroke="${C.leaf}" stroke-width="13" stroke-dasharray="0 9999" transform="rotate(-90)"/><g id="dart"></g><g id="verdict"></g></g><g id="ask"></g><g id="hero"></g>`,
+    start(me) { Object.assign(aimState, { shot: null, hits: 0, order: [] }); me.pop = -9999; },
+    go(me) { aimState.shot = null; },
+    frame(me, t) {
+      if (me.going && !me.over && !me.party) shotFrame(me, t); const s = me.going && !me.over && !me.party ? aimState.shot : null;
+      const hop = me.party ? Math.abs(Math.sin(t / 280)) : me.teacher ? Math.abs(Math.sin(me.spin * Math.PI / 5)) : Math.max(0, Math.sin(clamp((t - me.pop) / 450, 0, 1) * Math.PI)); set('hero', rabbit()); at('hero', 926, 520 - hop * 70, 'scale(.62)');
+      if (!s) { set('ask', me.going && !me.party && !me.teacher ? T(250, 330, 34, '부품을 꽂아 주세요') : ''); set('dart', ''); set('verdict', ''); $('hold').setAttribute('stroke-dasharray', '0 9999'); return; }
+      const two = s.aims.length > 1;
+      set('ask', s.aims.map((a, i) => `<g transform="translate(250 ${two ? 262 + i * 150 : 330})"><rect x="-190" y="${two ? -66 : -92}" width="380" height="${two ? 138 : 208}" rx="22" fill="#26377c" stroke="${KIND[a.k][1]}" stroke-width="6"/><g transform="translate(-114 ${two ? 2 : -4}) scale(${two ? 0.82 : 1})">${art(a.k, a.k === 'color' || (s.blind && !s.result) ? null : P()[a.k])}</g>${T(58, two ? -28 : -46, 25, KIND[a.k][0], C.yellow)}${T(58, two ? 20 : 12, a.text.length > 4 ? 38 : 50, a.text)}${two ? '' : T(0, 96, 22, a.how)}</g>`).join('') + (two ? T(250, 520, 24, '둘이 함께 맞춰요!', C.yellow) : ''));
+      const show = !s.blind || s.result, e = (a) => (a.v === null || a.v === undefined ? null : clamp((a.v - a.want) / a.full, -1, 1) * BR), x = e(s.aims[0]), y = two ? e(s.aims[1]) : 0;
+      set('dart', show && x !== null && y !== null ? `<g transform="translate(${x.toFixed(0)} ${(-y).toFixed(0)})"><circle r="17" fill="${C.mint}" stroke="${C.ink}" stroke-width="5"/><circle r="5" fill="#fff"/></g>` : ''); $('hold').setAttribute('stroke-dasharray', `${((s.p || 0) * 2 * Math.PI * (BR + 12)).toFixed(0)} 9999`);
+      const lab = s.result || (s.blind ? '숫자가 숨었어요!' : s.aims.map((a) => (a.v === null || a.v === undefined ? '' : a.now(a.v, P()[a.k] || {}))).filter(Boolean).join(' · ')); set('verdict', lab ? `<rect x="-${Math.max(90, lab.length * 13 + 24)}" y="${s.result ? -38 : BR + 8}" width="${Math.max(180, lab.length * 26 + 48)}" height="${s.result ? 72 : 46}" rx="18" fill="${s.result ? '#0f8a7f' : '#172352'}" stroke="#fff" stroke-width="3"/>${T(0, s.result ? 12 : BR + 39, s.result ? 38 : 25, lab)}` : '');
+    },
+    extra: () => `명중 ${aimState.hits}번`, on: {},
+    live(me) { if (me.virtual) return; button('다른 과녁으로', () => { aimState.shot = null; }, 'go second'); },
+    practice(me) { const k = hands(me.hub); for (const x of k) x.style.display = 'flex'; return { go() {}, keys: k, text: '막대를 움직여 과녁에 맞추고 잠깐 멈춰요. 진짜 허브에서는 손으로 부품을 움직여요.' }; },
+  });
+
+  // ---------- 달님의 웃는 얼굴 ----------
+  const mine = Array(25).fill(0), sec = { n: 3 };
+  function smile() {
+    const v = S.link.virtual; let seen = false, count = 0, lastKey = '';
+    const now = () => { const w = S.link.sensors.light; return w && w.now && ParkKit.lightOk() ? [...w.now].map(Number) : Array(25).fill(0); };
+    const me = { frame(t) { const p = now(), on = ParkKit.lit(p) > 3, key = p.join(''); set('moonface', lights(on ? p : Array(25).fill(0), 46, '#f7892b', '#f2d27c')); at('moon', 560, 300, `rotate(${on ? (Math.sin(t / 300) * 4).toFixed(1) : 0})`); at('hero', 170, 500 - (on ? Math.abs(Math.sin(t / 260)) * 70 : 0)); if (on && key !== lastKey) { lastKey = key; count++; S.beep([659, 880, 1175], 0.1); } if (on !== seen) { seen = on; hud(on ? '달님이 웃어요!' : count ? '또 켜 볼까요?' : '허브에 얼굴을 켜면<br>달님이 따라 해요'); } } };
+    S.show(me); S.draw(moonland() + `<g id="moon"><circle r="196" fill="${C.moon}" stroke="${C.ink}" stroke-width="7"/><g fill="${C.crater}"><circle cx="-142" cy="-92" r="15"/><circle cx="150" cy="82" r="19"/><circle cx="128" cy="-118" r="10"/></g><g id="moonface"></g></g><g id="hero">${rabbit()}</g>`); hud('허브에 얼굴을 켜면<br>달님이 따라 해요');
+    if (v) { const ed = ParkKit.editor(mine, '내가 켤 얼굴'); S.code([S.block('hat', '프로그램이 시작될 때'), S.block('light', ed, '을(를)', S.number(sec, 'n', 1, 5), '초동안 켜기')]); button('시작', () => { if (ParkKit.lit(mine) > 3) S.link.hub.program(...Program.slides([[...mine]], sec.n)); else hud('네모를 눌러<br>얼굴을 그려요'); }); }
+    else line('우리가 만든 웃는 얼굴 프로그램을 허브 버튼으로 시작해요.');
+    button('놀이공원 문 열기', () => { if (!count) { hud('먼저 웃는 얼굴을<br>켜 볼까요?'); return; } if (v) S.link.hub.stop(); S.popup('놀이공원 첫날, 성공!', ['허브를 켜고, 부품을 만나고, 웃는 얼굴까지 켰어요.'], 3); S.beep([523, 659, 784, 1047, 1319], 0.13); S.clear(); button('다음 모둠', () => { S.prepare(stage(), smile); }); button('다른 것 하기', menu, 'go second'); }, 'go second'); button('그만하기', menu, 'link');
+  }
+  const stage = () => ParkLab.stage, menu = () => ParkLab.stage.menu(), open = () => window.ParkStage1.open();
+  const mini = (k, x, s = 0.62) => `<g transform="translate(${x} -4) scale(${s})">${PART[k](k === 'color' ? HUE.red[1] : 0)}</g>`, board = (r) => `<g transform="scale(${r / BR})">${rings}</g>`;
+  window.ParkLab = {
+    stage: null, teacher: shoot.teach, together: shoot.roomName, shoot,
+    items: () => [
+      { name: '부품 탐험', sub: '다섯 부품을 만져 봐요', note: '1차시', open: explore, pic: mini('large', -70) + mini('force', 0, 0.7) + mini('color', 66) },
+      { name: '센서 연주하기', sub: '손, 세기, 색으로 음악을!', note: '1차시', open: () => band(), pic: RAIN.slice(0, 7).map((c, i) => `<rect x="${-77 + i * 22}" y="${20 - i * 11}" width="19" height="${34 + i * 9}" rx="5" fill="${c}"/>`).join('') },
+      { name: '타겟 맞추기', sub: '점점 어려워지는 과녁', note: '1차시 · ' + shoot.left(), open: shoot.open, pic: board(52) },
+      shoot.card(board(44)),
+      { name: '달님의 웃는 얼굴', sub: '첫 코딩: 얼굴을 켜요', note: '1차시 마무리', open: smile, pic: `<circle r="56" fill="${C.moon}"/>${lights(FACE, 15, '#f7892b')}` },
+    ],
+  };
+})();
+</script>
+<script>
 /* 놀이공원 1단계 불빛 암호. 모형: 허브 하나. 허브 화면에 켜진 그림을 읽는다.
    아이들이 코딩하는 것: 문지기와 똑같은 그림 켜기(문지기의 암호), 내 그림 여러 장을 차례로 켜기(등불 축제). */
 (function () {
   const S = window.Starlab, { C, rabbit, lights, lantern } = Fitness, { FACE, HEART, KEY, TINT, hub, park, gate } = Park, { lightOk, lit } = ParkKit, { block, blank, button, line, at, hud } = S, $ = (id) => document.getElementById(id);
   const NONE = Array(25).fill(0), NOCODE = '허브 그림은 우리 코드가 켜야 해요!', LEAST = 3;
-  const stage = { key: 'parkhub', title: '1단계<br>불빛 암호', backName: '단계 고르기', back: () => window.ParkStages(), backdrop: () => park(), figure: (h) => hub(h > 0.3 ? FACE : NONE), parts: [], sensors: { light: () => new Motion.LightWatch() }, model: { axes: {}, light: true } };
+  const stage = { key: 'parkhub', title: '1단계<br>허브와 불빛 암호', backName: '단계 고르기', back: () => window.ParkStages(), backdrop: () => park(), figure: (h) => hub(h > 0.3 ? FACE : NONE), parts: [], sensors: { light: () => new Motion.LightWatch(), parts: () => new Motion.PartsWatch() }, model: { axes: {}, light: true, lab: true } };
+  ParkLab.stage = stage;
   const now = () => { const w = S.link.sensors.light; return w && w.now ? [...w.now].map(Number) : NONE; };
   let shown = ''; const hubShow = (on) => { const e = $('hubart'), k = on.join(''); if (e && (k !== shown || !e.innerHTML)) { shown = k; e.innerHTML = hub(on); } };
 
@@ -2048,6 +2291,8 @@ window.Starlab = (function () {
     const bs = pic.map((v, i) => { const b = document.createElement('button'); b.type = 'button'; b.onclick = () => { pic[i] = pic[i] ? 0 : 1; box.put(); }; box.append(b); return b; });
     box.put = () => bs.forEach((b, i) => { b.className = pic[i] ? 'on' : ''; b.setAttribute('aria-label', `${Math.floor(i / 5) + 1}줄 ${(i % 5) + 1}칸 ${pic[i] ? '켜짐' : '꺼짐'}`); }); box.put(); return box;
   }
+
+  ParkKit.editor = editor;
 
   // ---------- 문지기의 암호: 똑같은 그림을 켜면 문이 열린다 ----------
   const DOORS = [['웃는 얼굴', FACE], ['하트', HEART], ['열쇠', KEY]], mine = [...NONE];
@@ -2073,7 +2318,7 @@ window.Starlab = (function () {
     if (v) {
       const ed = editor(mine, '내가 켤 그림'); S.code([block('hat', '프로그램이 시작될 때'), block('light', ed, '을(를)', S.number(sec, 'n', 1, 5), '초동안 켜기')]);
       button('시작', () => { going = true; const send = [...mine]; if (lit(send)) S.link.hub.program(...Program.slides([send], sec.n)); else hud('네모를 눌러 그림을 그려요'); }); line('문 위의 그림과 똑같이 네모를 누르고 시작해요. 문마다 한 번씩 해요.', 'small');
-    } else { line('그림은 스파이크 앱에서 우리가 그려요. 문 위의 그림과 똑같이!'); button('준비됐어요', () => { S.clear(); going = true; line('허브에서 우리가 만든 1번 프로그램을 시작해요. 틀리면 고쳐서 다시 연결해요.'); line('그림 세 장을 차례로 켜면 한 번에 문 세 개가 열려요.', 'small'); button('그만하기', menu, 'link'); }); }
+    } else { line('그림은 스파이크 앱에서 우리가 그려요. 문 위의 그림과 똑같이!'); button('준비됐어요', () => { S.clear(); going = true; line('허브에서 우리가 만든 암호 프로그램을 시작해요. 틀리면 고쳐서 다시 연결해요.'); line('그림 세 장을 차례로 켜면 한 번에 문 세 개가 열려요.', 'small'); button('그만하기', menu, 'link'); }); }
     button('그만하기', () => { if (v) S.link.hub.stop(); menu(); }, 'link');
   }
   const sec = { n: 3 };
@@ -2083,8 +2328,8 @@ window.Starlab = (function () {
   let used = new Set(), flying = [];
   const fest = FitnessTogether({
     id: 11, no: 1, app: '여러분은 할 수 있어요', stages: () => window.ParkStages(), stage, menu: () => menu(), home: () => open(), title: '다 같이 등불 축제', unit: '개', goal: [50, 10, 500, 10], seconds: 30, noCode: NOCODE, codeOk: lightOk,
-    room: { name: '동시에 등불 축제', goal: [80, 10, 900, 10], run: '우리가 만든 2번 프로그램을 시작해요. 선생님 화면에서 셋, 둘, 하나가 끝나면 시작! 새 그림 한 장마다 등불이 하나 켜져요.', lift: (me, t) => Math.max(0, 1 - (t - (me.pop || -9999)) / 500) },
-    ready: ['허브 화면이 잘 보이게 들어요.', '서로 다른 그림 한 장마다 등불이 하나 켜져요. 같은 그림은 한 번만 세요.'], run: '우리가 만든 2번 프로그램을 시작해요!', from: '첫 그림', zero: '그림을 세 칸 넘게 그려 볼까요?', won: ['등불을 모두 켰어요.', '놀이공원이 환해졌어요!'],
+    room: { name: '동시에 등불 축제', goal: [80, 10, 900, 10], run: '우리가 만든 등불 프로그램을 시작해요. 선생님 화면에서 셋, 둘, 하나가 끝나면 시작! 새 그림 한 장마다 등불이 하나 켜져요.', lift: (me, t) => Math.max(0, 1 - (t - (me.pop || -9999)) / 500) },
+    ready: ['허브 화면이 잘 보이게 들어요.', '서로 다른 그림 한 장마다 등불이 하나 켜져요. 같은 그림은 한 번만 세요.'], run: '우리가 만든 등불 프로그램을 시작해요!', from: '첫 그림', zero: '그림을 세 칸 넘게 그려 볼까요?', won: ['등불을 모두 켰어요.', '놀이공원이 환해졌어요!'],
     scene: () => park(`<g fill="none" stroke="#dfe8ff" stroke-width="2.5">${[0, 1, 2, 3].map((r) => `<path d="M300 ${58 + r * 74} Q630 ${126 + r * 74} 960 ${58 + r * 74}"/>`).join('')}</g>`) + SPOT.map(([x, y], i) => `<g id="l${i}" transform="translate(${x.toFixed(0)} ${y.toFixed(0)}) scale(.62)">${lantern('#3a477f')}</g>`).join('') + `<g id="hubart" transform="translate(150 380) scale(.86)"></g><ellipse cx="330" cy="492" rx="46" ry="10" fill="${C.crater}"/><g id="hero">${rabbit()}</g>`,
     start(me) { used = new Set(); flying = []; me.lit = 0; shown = ''; hubShow(NONE); },
     frame(me, t) {
@@ -2102,8 +2347,9 @@ window.Starlab = (function () {
 
   function menu() {
     shown = ''; FitnessMenu(stage, park(`<g transform="translate(620 470) scale(.9)">${gate(0)}</g>`) + `<g id="hubart" transform="translate(250 340) scale(1.1)"></g>`, (t) => hubShow([FACE, HEART, KEY][Math.floor(t / 1200) % 3]), [
-      { name: '문지기의 암호', sub: '첫 코딩: 똑같은 그림을 켜요', note: '1번 프로그램', open: guard, pic: `<g transform="translate(-52 0)">${lights(FACE, 17)}</g><g transform="translate(50 54) scale(.4)">${gate(0.5)}</g>` },
-      { name: '다 같이 등불 축제', sub: '새 그림 한 장마다 등불 하나!', note: fest.left(), open: fest.open, pic: [-66, -22, 22, 66].map((x, i) => `<g transform="translate(${x} ${i % 2 ? 8 : -8})">${lantern(TINT[i])}</g>`).join('') },
+      ...ParkLab.items(),
+      { name: '문지기의 암호', sub: '첫 코딩: 똑같은 그림을 켜요', note: '2차시', open: guard, pic: `<g transform="translate(-52 0)">${lights(FACE, 17)}</g><g transform="translate(50 54) scale(.4)">${gate(0.5)}</g>` },
+      { name: '다 같이 등불 축제', sub: '새 그림 한 장마다 등불 하나!', note: '2차시 · ' + fest.left(), open: fest.open, pic: [-66, -22, 22, 66].map((x, i) => `<g transform="translate(${x} ${i % 2 ? 8 : -8})">${lantern(TINT[i])}</g>`).join('') },
       fest.card([0, 44].map((x, i) => `<g transform="translate(${x} -4)">${lantern(TINT[i])}</g>`).join('')),
     ]);
   }
@@ -2719,7 +2965,7 @@ window.Starlab = (function () {
   }
   function teachers() {
     S.show({ frame }); S.draw(scene()); S.hud('선생님 화면<br>몇 단계를 함께 할까요?');
-    S.cards(STAGES.map((g, i) => ({ name: `${i + 1}단계`, sub: g.together, note: '방 번호가 나와요', pic: g.pic, open: g.teacher })), 'eight'); S.button('단계 고르기', stages, 'link');
+    S.cards(STAGES.map((g, i) => ({ name: `${i + 1}단계`, sub: g.together, note: '방 번호가 나와요', pic: g.pic, open: g.teacher })).concat({ name: '1단계 1차시', sub: ParkLab.together, note: '방 번호가 나와요', pic: ParkLab.items()[2].pic, open: ParkLab.teacher }), 'eight'); S.button('단계 고르기', stages, 'link');
   }
   window.ParkStages = stages;
   S.games.unshift({ id: 'park', name: '여러분은 할 수 있어요', sub: '달나라 놀이공원 이야기', note: '여덟 단계 게임', pic: `<g transform="translate(0 -6) scale(.6)">${wheel()}</g>`, open: stages });
