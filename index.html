@@ -684,6 +684,15 @@ window.Starlab = (function () {
     const go = (d) => { store[key] = Math.max(min, Math.min(max, store[key] + d)); o.textContent = store[key]; if (changed) changed(); };
     a.onclick = () => go(-step); b.onclick = () => go(step); return s;
   }
+  /* 시간 고르기. 0은 무제한 */
+  const TIMES = [10, 20, 30, 40, 60, 90, 120, 180, 300, 0], secText = (n) => (!n ? '무제한' : n < 60 ? `${n}초` : `${Math.floor(n / 60)}분${n % 60 ? ` ${n % 60}초` : ''}`);
+  function timePick(store, key, changed) {
+    const s = document.createElement('span'); s.className = 'num time';
+    s.innerHTML = `<button type="button" aria-label="시간 줄이기">−</button><output></output><button type="button" aria-label="시간 늘리기">+</button>`;
+    const [a, b] = s.querySelectorAll('button'), o = s.querySelector('output'); o.style.cssText = 'min-width:4.2em;white-space:nowrap';
+    const go = (d) => { const i = Math.max(0, TIMES.indexOf(store[key])) + d; if (i >= 0 && i < TIMES.length) store[key] = TIMES[i]; o.textContent = secText(store[key]); if (d && changed) changed(); };
+    a.onclick = () => go(-1); b.onclick = () => go(1); go(0); return s;
+  }
   function block(cls, ...parts) { const d = document.createElement('div'); d.className = cls; d.append(...parts); return d; }
   /* 아이들이 스스로 정할 자리. 정답을 보여 주지 않는다 */
   const blank = () => block('blank', '?');
@@ -774,7 +783,7 @@ window.Starlab = (function () {
     fresh(); home();
     (function loop() { try { if (view.frame) view.frame(now()); } finally { requestAnimationFrame(loop); } })();
   }
-  return { PORT, link, games, add: (g) => games.push(g), begin, home, prepare, connect, connectScreen, warmUp, partCheck, disconnect, show, draw, hud, button, line, clear, popup, say, at, cards, number, block, blank, wrap, code, side, beep, follow, settle, load, save, now, codeOk: () => link.code.ok(now()), isView: (v) => view === v };
+  return { PORT, link, games, add: (g) => games.push(g), begin, home, prepare, connect, connectScreen, warmUp, partCheck, disconnect, show, draw, hud, button, line, clear, popup, say, at, cards, number, timePick, secText, TIMES, block, blank, wrap, code, side, beep, follow, settle, load, save, now, codeOk: () => link.code.ok(now()), isView: (v) => view === v };
 })();
 </script>
 <script>
@@ -994,13 +1003,16 @@ window.Starlab = (function () {
 
   /* 선생님 쪽. kids: id -> { seat, n, at(마지막 소식), hop(마지막으로 뛴 때) } */
   class Teacher {
-    constructor(stage = 1, goal = 100) {
+    constructor(stage = 1, goal = 100) { // limit: 제한 시간(초, 0은 무제한), used: 그동안 한 시간, up: 시간이 다 됐다
       this.stage = stage; this.file = 'room/teacher' + (stage === 1 ? '' : stage);
       const old = S.load(this.file, { room: 0, round: 0, goal, kids: {}, at: 0 }), fresh = Date.now() - old.at > 3 * 3600e3 || !old.room;
-      Object.assign(this, { key: newId(), room: fresh ? 1000 + Math.floor(Math.random() * 9000) : old.room, round: fresh ? Date.now() % 1e9 : old.round, goal: old.goal, state: 'wait', kids: {}, q: 0, near: {}, last: 0 });
+      Object.assign(this, { key: newId(), room: fresh ? 1000 + Math.floor(Math.random() * 9000) : old.room, round: fresh ? Date.now() % 1e9 : old.round, goal: old.goal, state: 'wait', kids: {}, q: 0, near: {}, last: 0, limit: S.TIMES.includes(old.limit) ? old.limit : 0, used: fresh ? 0 : old.used || 0, since: 0, up: !fresh && !!old.up });
       if (!fresh) for (const id in old.kids) this.kids[id] = { seat: old.kids[id][0], n: old.kids[id][1], at: 0, hop: 0 };
       this.line = new Line(topic(this.room, 'c'), topic(this.room, 't'), (m) => this.hear(m)); this.timer = setInterval(() => this.tell(), 1000);
+      this.clock = setInterval(() => { if (this.state === 'play' && this.limit && this.spent >= this.limit * 1000) { this.up = true; this.set('stop'); } }, 100);
     }
+    get spent() { return this.used + (this.state === 'play' ? S.now() - this.since : 0); }
+    get left() { return this.limit ? Math.max(0, Math.ceil(this.limit - this.spent / 1000)) : null; }
     get total() { let n = 0; for (const id in this.kids) n += this.kids[id].n; return Math.min(this.goal, n); }
     get here() { const t = Date.now(); return Object.values(this.kids).filter((k) => t - k.at < 9000).length; }
     get ok() { return this.line.ok || this.direct > 0; }
@@ -1024,12 +1036,15 @@ window.Starlab = (function () {
       if (this.state !== 'play' && this.state !== 'stop') return; k.n = n; if (!k.rose || t - k.hop > 4000) k.hop = t; k.rose = false; this.store();
       if (this.total >= this.goal) this.set('done'); else this.soon();
     }
-    set(state) { this.state = state; this.store(); this.tell(); setTimeout(() => this.tell(), 250); }
+    set(state) {
+      this.used = this.spent; if (state === 'play') this.since = S.now(); if (state === 'count' && (this.up || !this.total)) { this.used = 0; this.up = false; }
+      this.state = state; this.store(); this.tell(); setTimeout(() => this.tell(), 250);
+    }
     soon() { if (this.due) return; const wait = this.last + 200 - Date.now(); if (wait <= 0) return this.tell(); this.due = setTimeout(() => { this.due = null; this.tell(); }, wait); }
-    tell() { if (this.shut) return; this.last = Date.now(); const m = { k: this.key, q: ++this.q, r: this.round, g: this.goal, t: this.total, p: this.state, c: this.here, w: this.stage }; for (const id in this.near) post(this.near[id].ch, m); this.line.send(m); }
-    again() { this.round++; for (const id in this.kids) this.kids[id].n = 0; this.set('wait'); }
-    store() { const kids = {}; for (const id in this.kids) kids[id] = [this.kids[id].seat, this.kids[id].n]; S.save(this.file, { room: this.room, round: this.round, goal: this.goal, kids, at: Date.now() }); }
-    close() { this.shut = true; clearInterval(this.timer); clearTimeout(this.due); for (const id in this.near) shut(this.near[id].pc); this.near = {}; this.line.close(); }
+    tell() { if (this.shut) return; this.last = Date.now(); const m = { k: this.key, q: ++this.q, r: this.round, g: this.goal, t: this.total, p: this.state, c: this.here, w: this.stage }; if (this.limit) m.l = this.left; if (this.up) m.e = 1; for (const id in this.near) post(this.near[id].ch, m); this.line.send(m); }
+    again() { this.round++; this.state = 'wait'; this.used = 0; this.up = false; for (const id in this.kids) this.kids[id].n = 0; this.set('wait'); }
+    store() { const kids = {}; for (const id in this.kids) kids[id] = [this.kids[id].seat, this.kids[id].n]; S.save(this.file, { room: this.room, round: this.round, goal: this.goal, kids, at: Date.now(), limit: this.limit, used: Math.round(this.spent), up: this.up }); }
+    close() { this.shut = true; clearInterval(this.timer); clearInterval(this.clock); clearTimeout(this.due); for (const id in this.near) shut(this.near[id].pc); this.near = {}; this.line.close(); }
   }
 
   /* 창마다 다른 아이로 센다. 새로 고침해도 이어진다. */
@@ -1057,7 +1072,7 @@ window.Starlab = (function () {
       if (this.key && m.k !== this.key && this.alive) return; const first = !this.alive, q = whole(m.q, 2e9) || 0; if (m.k === this.key && q <= this.q) { this.heard = Date.now(); return; } // 늦게 온 옛 소식
       this.q = q; this.key = m.k; this.heard = Date.now();
       if (r !== this.round) { if (r < this.round && m.k === this.last) return; this.round = r; this.n = 0; this.store(); } this.last = m.k;
-      this.now = { g, t: r === this.now.r && m.p === this.now.p ? Math.max(t, this.now.t) : t, p: m.p, c: whole(m.c, 99) || 0, r, w: whole(m.w, 9) || 1 }; if (first) { this.tell(); this.reach(); }
+      this.now = { g, t: r === this.now.r && m.p === this.now.p ? Math.max(t, this.now.t) : t, p: m.p, c: whole(m.c, 99) || 0, r, w: whole(m.w, 9) || 1, l: whole(m.l, 9999), e: m.e === 1 }; if (first) { this.tell(); this.reach(); }
     }
     add(k = 1) { this.n += k; this.now.t = Math.min(this.now.g, this.now.t + k); this.store(); this.tell(); }
     tell() { if (this.shut) return; const m = { i: this.id, s: this.seat, r: this.round, n: this.n }; post(this.ch, m); this.line.send(m); }
@@ -1105,7 +1120,13 @@ window.Starlab = (function () {
   /* 아이 화면이 지금 보여 줄 상태. 다른 단계의 방이면 'other' */
   const stateOf = (room, stage) => (!room.alive ? 'lost' : room.now.w !== stage ? 'other' : room.now.p);
   const otherText = (room) => `선생님은 ${room.now.w}단계를 해요.<br>${room.now.w}단계로 들어가요`;
-  window.StarlabRoom = { Teacher, Child, enter, leave, stay, sign, kidsRow, joinForm, stateOf, otherText };
+  /* 선생님 화면의 글: 하는 동안은 남은 시간, 끝나면 모자란 만큼 */
+  const clockText = (room, unit) => (room.up ? `시간이 다 됐어요!<br>${room.goal - room.total}${unit} 남았어요` : room.state === 'play' && room.limit ? `남은 시간 ${S.secText(room.left) === '무제한' ? '0초' : S.secText(room.left)}` : `${room.here}명 들어왔어요`);
+  const leftText = (room) => (room.now.l === null || room.now.l === undefined ? '' : `<br>남은 시간 ${room.now.l ? S.secText(room.now.l) : '0초'}`);
+  /* 마지막 5초는 크게 센다 */
+  function lastFive(room) { const e = document.getElementById('big'), s = room.state === 'play' && room.limit && room.left <= 5 && room.left > 0 ? String(room.left) : ''; if (e.textContent === s) return; e.textContent = s; if (s) S.beep([880], 0.08); }
+  const timeSide = (room) => S.side('제한 시간', S.timePick(room, 'limit', () => { room.store(); room.tell(); }));
+  window.StarlabRoom = { clockText, leftText, lastFive, timeSide, Teacher, Child, enter, leave, stay, sign, kidsRow, joinForm, stateOf, otherText };
 })();
 </script>
 <script>
@@ -1114,11 +1135,11 @@ window.Starlab = (function () {
 (function () {
   const S = window.Starlab, { C, star, rabbit, carrot, leo, touchSensor, moon, backdrop, trip, tripScene } = Fitness;
   const { block, blank, wrap, number, button, line, at, hud } = S, $ = (id) => document.getElementById(id);
-  const UP = 80, GROUND = 440, TURN = 20; // TURN: 한 친구의 차례(초). 처음 누른 때부터 잰다
+  const UP = 80, GROUND = 440, TURN = 20; // TURN: 한 친구의 차례(초)의 처음 값. 처음 누른 때부터 잰다. 화면에서 바꾸고, 0이면 무제한
   const set = { order: 6, count: 4, gain: 5 };
 
   // ---------- 반 전체 목표: 모형과 아이를 구별하지 않고 모두 더한다 ----------
-  const group = S.load('fitness/1', { total: 0, goal: 100 }); set.goal = group.goal;
+  const group = S.load('fitness/1', { total: 0, goal: 100 }); set.goal = group.goal; if (!S.TIMES.includes(group.secs)) group.secs = TURN;
   const arrived = () => group.total >= group.goal;
   function goalShow() {
     S.save('fitness/1', group);
@@ -1223,7 +1244,7 @@ window.Starlab = (function () {
     $('scene').insertAdjacentHTML('beforeend', `<g transform="translate(440 482)"><rect width="330" height="32" rx="16" fill="#fff" stroke="${C.ink}" stroke-width="4"/><rect id="tempo" x="4" y="4" width="0" height="24" rx="12" fill="${C.orange}"/></g><g id="hand" transform="translate(396 508) scale(.6)"></g>`);
     const hand = (d) => { const e = $('hand'); if (e && e.dataset.d !== String(d)) { e.dataset.d = d; e.innerHTML = touchSensor(d); } }; hand(false);
     const score = () => `<b>${group.total} / ${group.goal}</b>`;
-    const label = (t) => { const left = t0 === null ? TURN : Math.max(0, Math.ceil(TURN - (t - t0) / 1000)); if (left === shown && t) return; shown = left; hud(`다 같이 달까지${going ? ` (${left}초)` : ''}${score()}`); };
+    const label = (t) => { const left = !group.secs ? 0 : t0 === null ? group.secs : Math.max(0, Math.ceil(group.secs - (t - t0) / 1000)); if (left === shown && t) return; shown = left; hud(`다 같이 달까지${going && group.secs ? ` (${left}초)` : ''}${score()}`); };
     const hint = (text, t) => { hud(text + score()); scold = t + 1500; shown = null; };
     const end = () => {
       over = true; if (virtual && hub) hub.stop();
@@ -1243,7 +1264,7 @@ window.Starlab = (function () {
         move(S.follow()); hand(Object.values(touch.down).some(Boolean));
         const bar = $('tempo'); if (bar) bar.setAttribute('width', Math.min(322, (touch.rate(t) / 7) * 322).toFixed(0));
         if (!going || over) return; if (t > scold) label(t);
-        if (t0 !== null && (t - t0 > TURN * 1000 || (t - counter.lastMove > 5000 && t - t0 > 5000 && !touch.times.length))) end();
+        if (group.secs && t0 !== null && (t - t0 > group.secs * 1000 || (t - counter.lastMove > 5000 && t - t0 > 5000 && !touch.times.length))) end();
       },
       tap(t) { if (going && !over && t0 === null) t0 = t; },
       rep(t) {
@@ -1257,7 +1278,7 @@ window.Starlab = (function () {
     S.show(me); goalShow(); label();
     const start = (fresh) => { counter.arm(fresh === true); touch.reset(); going = true; shown = null; };
     set.goal = group.goal;
-    const goal = S.side('우리 반 목표', number(set, 'goal', Math.max(20, Math.floor(group.total / 10) * 10 + 10), 500, 10, () => { group.goal = set.goal; goalShow(); shown = null; label(); }));
+    const goal = S.side('우리 반 목표', number(set, 'goal', Math.max(20, Math.floor(group.total / 10) * 10 + 10), 500, 10, () => { group.goal = set.goal; goalShow(); shown = null; label(); })), time = S.side('한 사람 시간', S.timePick(group, 'secs', goalShow));
     if (virtual) {
       S.code([block('hat', 'D 눌림 일 때'), block('blank', '?', number(set, 'gain', 5, 20, 5))],
         [block('hat', '프로그램이 시작될 때'), blank(), wrap('loop', ['무한 반복하기'], wrap('loop', ['만약 ? 라면'], blank(), blank(), blank(), blank()))]);
@@ -1265,12 +1286,12 @@ window.Starlab = (function () {
       const press = (d) => (e) => { e.preventDefault(); if (going && !over) hub.setTouch(d); else if (!d) hub.setTouch(false); };
       key.onpointerdown = press(true); key.onpointerup = key.onpointercancel = key.onpointerleave = press(false);
       key.onkeydown = (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) press(true)(e); }; key.onkeyup = (e) => { if (e.key === ' ' || e.key === 'Enter') press(false)(e); };
-      const box = S.side(); const g = button('시작', () => { g.remove(); goal.remove(); key.disabled = false; start(); hub.runPower(set.gain, UP); key.focus(); }, 'go', box); box.append(key);
+      const box = S.side(); const g = button('시작', () => { g.remove(); goal.remove(); time.remove(); key.disabled = false; start(); hub.runPower(set.gain, UP); if (!group.secs) button('차례 마치기', end, 'go second', box).style.marginTop = '14px'; key.focus(); }, 'go', box); box.append(key);
       line('시작을 누르고 터치 센서를 빨리 톡톡톡 눌러요. 빨리 누를수록 레오가 빨라져요.', 'small');
     } else {
       line('레오를 눕혀 주세요. 터치 센서는 손에 쥐어요.');
       if (!S.link.forces.size) line('허브에 터치 센서가 안 보여요. D 자리에 줄을 꽂아 주세요.', 'small');
-      ready = (fresh) => { S.clear(); start(fresh); line(`우리가 만든 2번 프로그램을 시작하고 터치 센서를 빨리 톡톡톡! 첫 번째 누름부터 ${TURN}초예요.`); button('차례 마치기', end, 'go second'); };
+      ready = (fresh) => { S.clear(); start(fresh); line(`우리가 만든 2번 프로그램을 시작하고 터치 센서를 빨리 톡톡톡! ${group.secs ? `첫 번째 누름부터 ${S.secText(group.secs)}예요.` : '다 하면 "차례 마치기"를 눌러요.'}`); button('차례 마치기', end, 'go second'); };
       button('준비됐어요', () => ready());
     }
     if (group.total) { const b = button('0부터 새로 시작', () => { if (b.dataset.sure) { group.total = 0; seat = null; goalShow(); together(); } else { b.dataset.sure = 1; b.textContent = '정말 0부터 할까요?'; } }, 'go second'); }
@@ -1295,13 +1316,13 @@ window.Starlab = (function () {
 
   function teacherRoom() {
     const room = R.enter(() => new R.Teacher(1, 100)), kids = R.kidsRow(room), all = { get total() { return room.total; }, get goal() { return room.goal; } };
-    let move, shown = '', count = null, ended = false, slow = S.now() + 9000;
+    let move, shown = '', count = null, ended = false, upShown = room.up, slow = S.now() + 9000;
     const scene = () => { move = tripBoard(true, all); $('scene').insertAdjacentHTML('beforeend', `<g id="kids"></g>${text(660, 150, 120, 'big')}`); };
     const panel = () => {
       S.clear();
       if (room.state === 'wait' || room.state === 'stop') {
-        button(room.total ? '이어서 하기' : '다 같이 시작!', () => { S.beep([523, 523, 523]); count = S.now(); room.set('count'); panel(); });
-        if (!room.total) S.side('우리 반 목표', number(room, 'goal', 20, 1000, 10, () => { room.store(); room.tell(); }));
+        button(room.total ? (room.up ? '시간을 다시 주고 이어서 하기' : '이어서 하기') : '다 같이 시작!', () => { S.beep([523, 523, 523]); count = S.now(); room.set('count'); panel(); });
+        if (!room.total) S.side('우리 반 목표', number(room, 'goal', 20, 1000, 10, () => { room.store(); room.tell(); })); if (!room.total || room.up) R.timeSide(room);
         line('아이들은 이 앱에서 1단계, "동시에 달까지"를 누르고 방 번호를 넣어요.', 'small');
       } else if (room.state === 'play' || room.state === 'count') button('멈추기', () => { count = null; room.set('stop'); panel(); }, 'go second');
       else button('한 번 더 달까지', () => { room.again(); ended = false; scene(); panel(); });
@@ -1311,10 +1332,11 @@ window.Starlab = (function () {
     const me = {
       goal: true,
       frame(t) {
-        if (count !== null) { const c = 3 - Math.floor((t - count) / 1000), s = c > 0 ? String(c) : ''; if ($('big').textContent !== s) $('big').textContent = s; if (c <= 0) { count = null; S.beep([1047], 0.3); room.set('play'); panel(); } }
+        if (count !== null) { const c = 3 - Math.floor((t - count) / 1000), s = c > 0 ? String(c) : ''; if ($('big').textContent !== s) $('big').textContent = s; if (c <= 0) { count = null; S.beep([1047], 0.3); room.set('play'); panel(); } } else R.lastFive(room);
+        if (room.up && !upShown) { upShown = true; S.beep([784, 659, 523], 0.2); panel(); } else if (!room.up) upShown = false;
         if (room.state === 'done' && !ended) { ended = true; confettiOn(); S.beep([523, 659, 784, 1047, 1319], 0.14); panel(); }
         move(room.state === 'done' ? Math.abs(Math.sin(t / 260)) * 0.8 : 0); if (ended) confetti(t); kids(t); bar(room.goal, room.total);
-        const say = room.state === 'done' ? '우리 반이 함께<br>달에 도착했어요!' : !room.ok ? (t > slow ? '인터넷 연결을 확인해 주세요' : '방을 만드는 중') : `${room.here}명 들어왔어요`, s = `${say}<b>${room.total} / ${room.goal}</b>`; if (s !== shown) { shown = s; hud(s); }
+        const say = room.state === 'done' ? '우리 반이 함께<br>달에 도착했어요!' : !room.ok ? (t > slow ? '인터넷 연결을 확인해 주세요' : '방을 만드는 중') : R.clockText(room, '번'), s = `${say}<b>${room.total} / ${room.goal}</b>`; if (s !== shown) { shown = s; hud(s); }
       },
     };
     R.sign(room); S.show(me); scene(); panel(); R.stay(me);
@@ -1343,7 +1365,7 @@ window.Starlab = (function () {
           if (party && now !== 'done' && now !== 'lost') return roomRun(room); state = now;
         }
         if (party) confetti(t); const h = S.follow(); if (now === 'play') room.move(counter.h, t); move(party ? Math.abs(Math.sin(t / 260)) * 0.8 : h); if (t < scold) return;
-        put(party ? `우리 반이 함께<br>달에 도착했어요!` : now === 'other' ? R.otherText(room) : now === 'lost' ? (t > slow ? '방을 찾지 못했어요.<br>번호를 확인해요' : `${room.room} 방에 들어가는 중`) : now === 'count' ? '준비!' : now === 'play' ? `톡톡톡! 내가 ${room.n}번` : now === 'stop' ? '잠깐 쉬어요' : '들어왔어요!<br>선생님이 시작하면 뛰어요');
+        put(party ? `우리 반이 함께<br>달에 도착했어요!` : now === 'other' ? R.otherText(room) : now === 'lost' ? (t > slow ? '방을 찾지 못했어요.<br>번호를 확인해요' : `${room.room} 방에 들어가는 중`) : now === 'count' ? '준비!' : now === 'play' ? `톡톡톡! 내가 ${room.n}번${R.leftText(room)}` : now === 'stop' ? (room.now.e ? '시간이 다 됐어요!' : '잠깐 쉬어요') : '들어왔어요!<br>선생님이 시작하면 뛰어요');
       },
       rep(t) {
         if (state !== 'play') return; if (!S.codeOk()) return hint(NOCODE, t); if (!touch.spend()) return hint('터치 센서를 눌러야 힘이 나요!', t);
@@ -1368,12 +1390,12 @@ window.Starlab = (function () {
 (function () {
   const S = window.Starlab, { C, star } = Fitness, { button, line, hud, number } = S, $ = (id) => document.getElementById(id);
 
-  /* o = { id, stage, menu, title, unit, goal:[처음, 최소, 최대, 간격], seconds, ready:[안내], run, zero, noCode,
+  /* o = { id, stage, menu, title, unit, goal:[처음, 최소, 최대, 간격], seconds(한 사람 시간의 처음 값), ready:[안내], run, from(시간을 재기 시작하는 때), zero, noCode,
           scene(), start(me)?, frame(me, t), on:{ turn, near, card, jump, light }(me, 값, t), extra(me)?, practice(me) -> { parts, go }, won:[두 줄], party(t)?,
           room: { name, goal:[처음, 최소, 최대, 간격], run, lift(me, t) -> 0~1 아이 토끼가 뛰는 높이 } }
      frame에서 me.teacher면 모형이 없으므로 me.spin(우리 반이 움직인 횟수를 부드럽게 따라가는 값)으로 그린다. */
   window.FitnessTogether = function (o) {
-    const [first, min, max, step] = o.goal, group = S.load('fitness/' + o.id, { total: 0, goal: first }), set = { goal: group.goal };
+    const [first, min, max, step] = o.goal, group = S.load('fitness/' + o.id, { total: 0, goal: first }), set = { goal: group.goal }; if (!S.TIMES.includes(group.secs)) group.secs = o.seconds;
     const arrived = () => group.total >= group.goal, p = () => Math.min(1, group.total / group.goal);
     function goalShow() {
       S.save('fitness/' + o.id, group);
@@ -1397,14 +1419,14 @@ window.Starlab = (function () {
         redraw() { shown = null; },
         frame(t) {
           o.frame(me, t); if (!me.going || me.over) return;
-          if (t > quiet) label(t); if (me.t0 !== null && t - me.t0 > o.seconds * 1000) end();
+          if (t > quiet) label(t); if (group.secs && me.t0 !== null && t - me.t0 > group.secs * 1000) end();
         },
         nocode(t) { if (me.going && !me.over) me.hint(o.noCode, t); },
       };
       for (const k in o.on) me[k] = (v, t) => o.on[k](me, v, t);
       const label = (t) => {
-        const left = me.t0 === null ? o.seconds : Math.max(0, Math.ceil(o.seconds - (t - me.t0) / 1000)), key = left + (o.extra ? o.extra(me) : '');
-        if (key === shown) return; shown = key; hud(`${o.extra && me.going ? o.extra(me) : o.title}${me.going ? ` (${left}초)` : ''}${score()}`);
+        const left = !group.secs ? 0 : me.t0 === null ? group.secs : Math.max(0, Math.ceil(group.secs - (t - me.t0) / 1000)), key = left + (o.extra ? o.extra(me) : '');
+        if (key === shown) return; shown = key; hud(`${o.extra && me.going ? o.extra(me) : o.title}${me.going && group.secs ? ` (${left}초)` : ''}${score()}`);
       };
       const end = () => {
         me.over = true; if (virtual && hub) hub.stop(); if (arrived()) return party();
@@ -1418,14 +1440,14 @@ window.Starlab = (function () {
       S.show(me); S.draw(o.scene()); goalShow(); if (o.start) o.start(me); label(0);
       const start = (t) => { for (const k in S.link.counters) S.link.counters[k].reset(); me.going = true; shown = null; if (o.go) o.go(me, S.now()); };
       set.goal = group.goal;
-      const goal = S.side('우리 반 목표', number(set, 'goal', Math.max(min, Math.ceil((group.total + 1) / step) * step), max, step, () => { group.goal = set.goal; goalShow(); me.redraw(); label(0); }));
+      const goal = S.side('우리 반 목표', number(set, 'goal', Math.max(min, Math.ceil((group.total + 1) / step) * step), max, step, () => { group.goal = set.goal; goalShow(); me.redraw(); label(0); })), time = S.side('한 사람 시간', S.timePick(group, 'secs', goalShow));
       if (virtual) {
         control = o.practice(me); const box = S.side();
-        const g = button('시작', () => { g.remove(); goal.remove(); start(); control.go(); for (const b of control.keys) b.disabled = false; control.keys[0].focus(); }, 'go', box);
+        const g = button('시작', () => { g.remove(); goal.remove(); time.remove(); start(); control.go(); if (!group.secs) button('차례 마치기', end, 'go second', box).style.marginTop = '14px'; for (const b of control.keys) b.disabled = false; control.keys[0].focus(); }, 'go', box);
         for (const b of control.keys) { b.disabled = true; box.append(b); } line(control.text, 'small');
       } else {
         o.ready.forEach((x, i) => line(x, i ? 'small' : ''));
-        button('준비됐어요', () => { S.clear(); start(); line(o.run); button('차례 마치기', end, 'go second'); });
+        button('준비됐어요', () => { S.clear(); start(); line(`${o.run} ${group.secs ? `${o.from || '첫 움직임'}부터 ${S.secText(group.secs)}예요.` : '다 하면 "차례 마치기"를 눌러요.'}`); button('차례 마치기', end, 'go second'); });
       }
       if (group.total) { const b = button('0부터 새로 시작', () => { if (b.dataset.sure) { group.total = 0; goalShow(); open(); } else { b.dataset.sure = 1; b.textContent = '정말 0부터 할까요?'; } }, 'go second'); }
       button('그만하기', () => { if (virtual && hub) hub.stop(); o.menu(); }, 'link');
@@ -1448,7 +1470,7 @@ window.Starlab = (function () {
     const SONG = [523, 659, 784, 1047, 1319];
 
     function teach() {
-      const room = R.enter(() => new R.Teacher(stageNo, k.goal[0])), kids = R.kidsRow(room); let me, shown = '', count = null, ended = false, last = null; const slow = S.now() + 9000;
+      const room = R.enter(() => new R.Teacher(stageNo, k.goal[0])), kids = R.kidsRow(room); let me, shown = '', count = null, ended = false, upShown = room.up, last = null; const slow = S.now() + 9000;
       const scene = () => {
         me.party = false; me.spin = room.total; ended = false; // 아래에 아이들 자리를 두려고 게임 그림을 조금 줄인다
         S.draw(`<g transform="translate(70 0) scale(.86)">${o.scene()}</g><g id="kids"></g><text id="big" x="660" y="190" text-anchor="middle" font-size="150" fill="#fff" stroke="${C.ink}" stroke-width="8" paint-order="stroke" font-family="inherit"></text>`); if (o.start) o.start(me);
@@ -1456,8 +1478,8 @@ window.Starlab = (function () {
       const panel = () => {
         S.clear();
         if (room.state === 'wait' || room.state === 'stop') {
-          button(room.total ? '이어서 하기' : '다 같이 시작!', () => { S.beep([523, 523, 523]); count = S.now(); room.set('count'); panel(); });
-          if (!room.total) S.side('우리 반 목표', number(room, 'goal', k.goal[1], k.goal[2], k.goal[3], () => { room.store(); room.tell(); }));
+          button(room.total ? (room.up ? '시간을 다시 주고 이어서 하기' : '이어서 하기') : '다 같이 시작!', () => { S.beep([523, 523, 523]); count = S.now(); room.set('count'); panel(); });
+          if (!room.total) S.side('우리 반 목표', number(room, 'goal', k.goal[1], k.goal[2], k.goal[3], () => { room.store(); room.tell(); })); if (!room.total || room.up) R.timeSide(room);
           line(`아이들은 이 앱에서 ${stageNo}단계, "${k.name}"를 누르고 방 번호를 넣어요.`, 'small');
         } else if (room.state === 'play' || room.state === 'count') button('멈추기', () => { count = null; $('big').textContent = ''; room.set('stop'); panel(); }, 'go second');
         else button('한 번 더 하기', () => { room.again(); scene(); panel(); });
@@ -1468,11 +1490,12 @@ window.Starlab = (function () {
         goal: true, teacher: true, mine: 0, going: false, over: false, party: false, spin: room.total, p: () => Math.min(1, room.total / room.goal), group: { get total() { return room.total; }, get goal() { return room.goal; } },
         frame(t) {
           const dt = last === null ? 0 : Math.min(0.1, (t - last) / 1000); last = t;
-          if (count !== null) { const c = 3 - Math.floor((t - count) / 1000), s = c > 0 ? String(c) : ''; if ($('big').textContent !== s) $('big').textContent = s; if (c <= 0) { count = null; S.beep([1047], 0.3); room.set('play'); panel(); } }
+          if (count !== null) { const c = 3 - Math.floor((t - count) / 1000), s = c > 0 ? String(c) : ''; if ($('big').textContent !== s) $('big').textContent = s; if (c <= 0) { count = null; S.beep([1047], 0.3); room.set('play'); panel(); } } else R.lastFive(room);
+        if (room.up && !upShown) { upShown = true; S.beep([784, 659, 523], 0.2); panel(); } else if (!room.up) upShown = false;
           let d = room.total - me.spin; if (d > 4) { me.spin += Math.floor(d - 3); d = room.total - me.spin; } if (d > 0.01) { me.spin += Math.min(d, Math.max(0.15, Math.min(2.5, d * 2)) * dt); me.cheer = t; } else if (d) me.spin = room.total;
           if (room.state === 'done' && !ended) { ended = true; me.party = true; confettiOn(); S.beep(SONG, 0.14); panel(); }
           o.frame(me, t); if (ended) confetti(t); kids(t); bar(room.goal, room.total);
-          const say = room.state === 'done' ? o.won.join('<br>') : !room.ok ? (t > slow ? '인터넷 연결을 확인해 주세요' : '방을 만드는 중') : `${room.here}명 들어왔어요`, s = `${say}<b>${room.total} / ${room.goal}</b>`; if (s !== shown) { shown = s; hud(s); }
+          const say = room.state === 'done' ? o.won.join('<br>') : !room.ok ? (t > slow ? '인터넷 연결을 확인해 주세요' : '방을 만드는 중') : R.clockText(room, o.unit), s = `${say}<b>${room.total} / ${room.goal}</b>`; if (s !== shown) { shown = s; hud(s); }
         },
       };
       R.sign(room); S.show(me); scene(); panel(); R.stay(me);
@@ -1501,7 +1524,7 @@ window.Starlab = (function () {
             if (now === 'done' && !me.party) { me.party = true; confettiOn(); S.beep(SONG, 0.14); } state = now;
           }
           o.frame(me, t); bar(room.now.g, room.now.t); if (me.party) confetti(t); if (me.going) room.move(k.lift(me, t), t); if (t < scold) return;
-          put(me.party ? o.won.join('<br>') : now === 'other' ? R.otherText(room) : now === 'lost' ? (t > slow ? '방을 찾지 못했어요.<br>번호를 확인해요' : `${room.room} 방에 들어가는 중`) : now === 'count' ? '준비!' : now === 'play' ? `${o.extra(me)} · 내가 ${room.n}${o.unit}` : now === 'stop' ? '잠깐 쉬어요' : '들어왔어요!<br>선생님이 시작하면 해요');
+          put(me.party ? o.won.join('<br>') : now === 'other' ? R.otherText(room) : now === 'lost' ? (t > slow ? '방을 찾지 못했어요.<br>번호를 확인해요' : `${room.room} 방에 들어가는 중`) : now === 'count' ? '준비!' : now === 'play' ? `${o.extra(me)} · 내가 ${room.n}${o.unit}${R.leftText(room)}` : now === 'stop' ? (room.now.e ? '시간이 다 됐어요!' : '잠깐 쉬어요') : '들어왔어요!<br>선생님이 시작하면 해요');
         },
       };
       for (const x in o.on) me[x] = (v, t) => o.on[x](me, v, t);
@@ -1593,7 +1616,7 @@ window.Starlab = (function () {
     id: 2, stage, menu: () => menu(), home: () => open(), title: '다 같이 춤 잔치', unit: '번', goal: [60, 20, 300, 10], seconds: 30, noCode: NOCODE,
     room: { name: '동시에 춤 잔치', goal: [100, 20, 1000, 10], run: '우리가 만든 2번 프로그램을 시작해요. 선생님 화면에서 셋, 둘, 하나가 끝나면 내 화면이 부르는 색 카드를 보여 줘요!', lift: () => Math.max(0, ...Object.values(S.link.counters).map((c) => Math.abs(Math.sin(c.turns * Math.PI)))) },
     ready: ['색 카드 두 장을 손에 들어요. 빨강은 다리 춤, 파랑은 팔 춤이에요.', '카드를 댄서 얼굴 바로 앞에 보여 줘요. 다음 카드를 보여 주기 전에는 앞의 카드를 치워요.'],
-    run: '우리가 만든 2번 프로그램을 시작하고, 화면이 부르는 색 카드를 얼른 보여 줘요!', zero: '부르는 색 카드를 댄서 얼굴에 보여 줄까요?',
+    run: '우리가 만든 2번 프로그램을 시작하고, 화면이 부르는 색 카드를 얼른 보여 줘요!', from: '첫 카드', zero: '부르는 색 카드를 댄서 얼굴에 보여 줄까요?',
     won: ['달나라 춤 잔치가', '환하게 빛나요!'],
     scene: () => moonland() + `<path d="M40 214 Q450 300 860 214" fill="none" stroke="#dfe8ff" stroke-width="3"/>${Array.from({ length: N }, (_, i) => { const [x, y] = spotOf(i); return `<g id="lamp${i}" transform="translate(${x.toFixed(0)} ${(y + 6).toFixed(0)}) scale(.82)"></g>`; }).join('')}<g id="fan0">${rabbit()}</g><g id="fan1">${rabbit()}</g><g id="call" transform="translate(836 372)"></g>${spot(500, 0.72)}`,
     start(me) { last = ''; me.lit = -1; if (me.teacher) legs = arms = 0; pose(); if (!me.party) { call = null; const e = $('call'); if (e) e.innerHTML = ''; } },
@@ -1706,7 +1729,7 @@ window.Starlab = (function () {
   const sky = FitnessTogether({
     id: 3, stage, menu: () => menu(), home: () => open(), title: '다 같이 별 따기', unit: '개', goal: [100, 30, 500, 10], seconds: 20, noCode: NOCODE, codeOk,
     room: { name: '동시에 별 따기', goal: [150, 30, 1000, 10], run: '우리가 만든 2번 프로그램을 시작해요. 선생님 화면에서 셋, 둘, 하나가 끝나면 폴짝폴짝! 힘들면 바로 쉬어요.', lift: (me, t) => hop(t) / hopHigh },
-    ready: ['허브를 허리에 단단히 차고, 앞뒤로 한 걸음씩 자리를 띄워요.', '다섯 번째 점프마다 우리 코드가 큰 별을 켜면 별을 3개 따요.'], run: '우리가 만든 2번 프로그램을 시작하고 폴짝폴짝! 첫 점프부터 20초예요.', zero: '제자리에서 폴짝 뛰어 볼까요?', won: ['밤하늘을', '별로 가득 채웠어요!'],
+    ready: ['허브를 허리에 단단히 차고, 앞뒤로 한 걸음씩 자리를 띄워요.', '다섯 번째 점프마다 우리 코드가 큰 별을 켜면 별을 3개 따요.'], run: '우리가 만든 2번 프로그램을 시작하고 폴짝폴짝!', from: '첫 점프', zero: '제자리에서 폴짝 뛰어 볼까요?', won: ['밤하늘을', '별로 가득 채웠어요!'],
     scene: () => moonland() + SKY.map(([x, y], i) => `<g id="s${i}" transform="translate(${x.toFixed(0)} ${y.toFixed(0)}) rotate(${i * 23})" visibility="hidden">${star(11 + (i % 4) * 2)}</g>`).join('') + hub(150, 392, 0.8) + `<ellipse cx="420" cy="492" rx="46" ry="10" fill="${C.crater}"/><g id="hero">${rabbit()}</g>`,
     start(me) { flying = []; me.lit = 0; beltShow(NONE); me.shown = ''; hopAt = -9999; }, go() { pr = pair(); base = null; jumps = 0; },
     frame(me, t) {
@@ -1868,7 +1891,7 @@ window.Starlab = (function () {
   const deliver = FitnessTogether({
     id: 5, stage, menu: () => menu(), home: () => open(), title: '다 같이 떡 배달', unit: '바퀴', goal: [200, 50, 900, 50], seconds: 20, noCode: NOCODE,
     room: { name: '동시에 떡 배달', goal: [500, 50, 3000, 50], run: '우리가 만든 2번 프로그램을 시작해요. 선생님 화면에서 셋, 둘, 하나가 끝나면 제자리에서 뛰어요! 힘들면 바로 쉬어요.', lift: () => { const c = S.link.counters.main; return c ? Math.abs(Math.sin(c.turns * Math.PI)) : 0; } },
-    ready: ['거리 센서가 내 무릎 앞을 보게 놓고, 한 걸음 떨어져 제자리 뛰기를 준비해요.', '무릎이 센서 앞에 올라올 때마다 한 걸음이에요.'], run: '우리가 만든 2번 프로그램을 시작하고 제자리에서 힘껏 뛰어요! 첫 걸음부터 20초예요.', zero: '무릎을 센서 앞으로 번쩍 올려 볼까요?', won: ['열 집에 떡을', '모두 배달했어요!'],
+    ready: ['거리 센서가 내 무릎 앞을 보게 놓고, 한 걸음 떨어져 제자리 뛰기를 준비해요.', '무릎이 센서 앞에 올라올 때마다 한 걸음이에요.'], run: '우리가 만든 2번 프로그램을 시작하고 제자리에서 힘껏 뛰어요!', from: '첫 걸음', zero: '무릎을 센서 앞으로 번쩍 올려 볼까요?', won: ['열 집에 떡을', '모두 배달했어요!'],
     scene: () => moonland(`<path d="M-200 470 H1200" stroke="${C.ink}" stroke-width="5"/><g id="marks">${Array.from({ length: 17 }, (_, i) => `<path d="M${(i - 2) * 90} 486 h40" stroke="${C.crater}" stroke-width="9" stroke-linecap="round"/>`).join('')}</g>`) + `<g transform="translate(466 60)">${Array.from({ length: HOUSES }, (_, i) => `<g id="h${i}" transform="translate(${i * 38.5} 30) scale(.44)"></g>`).join('')}</g><g id="far"></g><g id="run"></g>`,
     start(me) { last = null; me.lit = -1; me.steps = []; me.used = 0; far = me.p() * me.group.goal; me.house = -1; }, go(me) { me.steps = []; me.used = 0; me.last = null; },
     frame(me, t) {
