@@ -88,6 +88,7 @@ header .pill { min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); 
 .hubkey { width: 132px; height: 132px; border-radius: 50%; background: #1f6fd6; color: #fff; border: 6px solid var(--ink); font-size: 24px; line-height: 1.15; touch-action: manipulation; }
 .code .light { background: #6b3fa0; }
 .code .wait { background: #a86f00; }
+.code .sound { background: #9c3fb0; }
 .side.hands, .side:has(.hand) { flex: 0 1 620px; }
 .hand { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; font-size: 18px; text-align: left; }
 .hand input { flex: 1; min-width: 110px; height: 40px; accent-color: #0f8a7f; }
@@ -218,7 +219,7 @@ header .pill { min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); 
     if (x.accel) put(21, (b) => { b.setUint8(0, 0x01); x.accel.forEach((a, k) => b.setInt16(9 + k * 2, a, true)); });
     if (x.light) p.push(0x02, ...x.light);
     for (const m of x.motors || []) put(12, (b) => { b.setUint8(0, 0x0a); b.setUint8(1, m.port); b.setUint8(2, m.type || 0x30); b.setInt16(3, m.angle, true); b.setInt16(5, m.power || 0, true); b.setInt8(7, m.speed || 0); b.setInt32(8, m.position, true); });
-    if (x.touch) p.push(0x0b, x.touch.port, x.touch.value === undefined ? (x.touch.pressed ? 60 : 0) : x.touch.value, x.touch.pressed ? 1 : 0);
+    if (x.touch) p.push(0x0b, x.touch.port, x.touch.value === undefined || (x.touch.pressed && !x.touch.value) ? (x.touch.pressed ? 60 : 0) : x.touch.value, x.touch.pressed ? 1 : 0);
     if (x.color) put(9, (b) => { b.setUint8(0, 0x0c); b.setUint8(1, x.color.port); b.setInt8(2, x.color.value); });
     if (x.distance) put(4, (b) => { b.setUint8(0, 0x0d); b.setUint8(1, x.distance.port); b.setInt16(2, x.distance.mm, true); });
     return [0x3c, p.length & 255, p.length >> 8, ...p];
@@ -519,7 +520,7 @@ header .pill { min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); 
     stop() { this.stacks = []; this.hats = {}; this.halt(); if (this.running) { this.running = false; this.emit(P.programFlow(false)); } }
 
     // ---------- 아이가 하는 일 ----------
-    setTouch(down) { const was = this.touch; this.touch = down; if (down && !was) this.fire('touch'); this.report(); }
+    setTouch(down) { const was = this.touch; this.touch = down; if (down && !was) this.fire('touch'); if (!down && was) this.fire('untouch'); this.report(); }
     setColor(c) { this.color = c; }
     setNear(near) { const was = this.mm > 0 && this.mm < 150; this.mm = near ? 90 : 420; if (near && !was) this.fire('near'); }
     jump(sec = 0.35) { if (this.air > -0.12) return; this.air = sec; this.fire('shake'); }
@@ -546,7 +547,7 @@ header .pill { min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); 
     report() {
       const m = this.model, x = { motors: [] };
       for (const k in this.axes) for (const { port, sign } of this.axes[k].motors) x.motors.push({ port, position: Math.round(this.axes[k].angle * sign), angle: wrap(this.axes[k].angle * sign), power: this.axes[k].power });
-      if (m.touch !== undefined) x.touch = { port: m.touch, pressed: this.touch };
+      if (m.touch !== undefined) x.touch = { port: m.touch, pressed: this.touch, value: this.touch ? this.push : 0 };
       if (m.color !== undefined) x.color = { port: m.color, value: this.color };
       if (m.distance !== undefined) x.distance = { port: m.distance, mm: this.mm };
       if (m.lab) { const q = this.hand; x.motors.push({ port: 0, type: 0x31, angle: wrap(q.large), position: q.large }, { port: 1, type: 0x30, angle: wrap(q.medium), position: q.medium }); x.touch = { port: 2, value: q.force, pressed: q.force > 0 }; x.distance = { port: 3, mm: q.distance }; x.color = { port: 4, value: q.color }; }
@@ -1050,6 +1051,7 @@ window.Starlab = (function () {
       let k = this.kids[id]; if (!k) { if (Object.keys(this.kids).length >= 40) return; k = this.kids[id] = { seat, n: 0, at: 0, hop: 0 }; }
       k.seat = seat; k.at = Date.now(); if (m.r !== this.round) return; const t = S.now(), h = whole(m.h, 110);
       if (this.state === 'play') { if (h !== null) { k.h = h / 100; k.live = t; } else if (m.u === 1 && t - k.hop > 300) { k.hop = t; k.rose = true; } } // h: 지금 높이(바로 이어진 기기), u: 막 올라오기 시작했다
+      if (this.state !== 'wait' && n >= k.n && Number.isInteger(m.p) && Math.abs(m.p) < 99999) k.p = m.p; // 겨루기 점수(1단계 2단계). 0보다 작을 수 있다
       if (n <= k.n) return;
       if (this.state !== 'play' && this.state !== 'stop') return; k.n = n; if (!k.rose || t - k.hop > 4000) k.hop = t; k.rose = false; this.store();
       if (this.total >= this.goal) this.set('done'); else this.soon();
@@ -1060,7 +1062,7 @@ window.Starlab = (function () {
     }
     soon() { if (this.due) return; const wait = this.last + 200 - Date.now(); if (wait <= 0) return this.tell(); this.due = setTimeout(() => { this.due = null; this.tell(); }, wait); }
     tell() { if (this.shut) return; this.last = Date.now(); const m = { k: this.key, q: ++this.q, r: this.round, g: this.goal, t: this.total, p: this.state, c: this.here, w: this.stage }; if (this.limit) m.l = this.left; if (this.up) m.e = 1; for (const id in this.near) post(this.near[id].ch, m); this.line.send(m); }
-    again() { this.round++; this.state = 'wait'; this.used = 0; this.up = false; for (const id in this.kids) this.kids[id].n = 0; this.set('wait'); }
+    again() { this.round++; this.state = 'wait'; this.used = 0; this.up = false; for (const id in this.kids) { this.kids[id].n = 0; this.kids[id].p = 0; } this.set('wait'); }
     store() { const kids = {}; for (const id in this.kids) kids[id] = [this.kids[id].seat, this.kids[id].n]; S.save(this.file, { room: this.room, round: this.round, goal: this.goal, kids, at: Date.now(), limit: this.limit, used: Math.round(this.spent), up: this.up }); }
     close() { this.shut = true; clearInterval(this.timer); clearInterval(this.clock); clearTimeout(this.due); for (const id in this.near) shut(this.near[id].pc); this.near = {}; this.line.close(); }
   }
@@ -1072,7 +1074,7 @@ window.Starlab = (function () {
   class Child {
     constructor(room, seat) {
       const old = tab(), same = old.room === room;
-      Object.assign(this, { room, seat, id: old.id || newId(), round: same ? old.round : -1, n: same ? old.n : 0, key: null, heard: 0, q: 0, pc: null, ch: null, tries: 0, tryAt: 0, h: 0, sentAt: 0, up: false, now: { g: 100, t: 0, p: 'none', c: 0, w: 0 } });
+      Object.assign(this, { room, seat, id: old.id || newId(), round: same ? old.round : -1, n: same ? old.n : 0, p: same ? old.p || 0 : 0, key: null, heard: 0, q: 0, pc: null, ch: null, tries: 0, tryAt: 0, h: 0, sentAt: 0, up: false, now: { g: 100, t: 0, p: 'none', c: 0, w: 0 } });
       this.store(); this.line = new Line(topic(room, 't'), topic(room, 'c'), (m) => this.hear(m)); this.timer = setInterval(() => { this.tell(); this.reach(); }, 2000);
     }
     get alive() { return Date.now() - this.heard < 7000; }
@@ -1089,18 +1091,18 @@ window.Starlab = (function () {
       const r = whole(m.r, 2e9), g = whole(m.g, 9999), t = whole(m.t, 9999); if (r === null || !g || t === null || !['wait', 'count', 'play', 'stop', 'done'].includes(m.p)) return;
       if (this.key && m.k !== this.key && this.alive) return; const first = !this.alive, q = whole(m.q, 2e9) || 0; if (m.k === this.key && q <= this.q) { this.heard = Date.now(); return; } // 늦게 온 옛 소식
       this.q = q; this.key = m.k; this.heard = Date.now();
-      if (r !== this.round) { if (r < this.round && m.k === this.last) return; this.round = r; this.n = 0; this.store(); } this.last = m.k;
+      if (r !== this.round) { if (r < this.round && m.k === this.last) return; this.round = r; this.n = 0; this.p = 0; this.store(); } this.last = m.k;
       this.now = { g, t: r === this.now.r && m.p === this.now.p ? Math.max(t, this.now.t) : t, p: m.p, c: whole(m.c, 99) || 0, r, w: whole(m.w, 99) || 1, l: whole(m.l, 9999), e: m.e === 1 }; if (first) { this.tell(); this.reach(); }
     }
     add(k = 1) { this.n += k; this.now.t = Math.min(this.now.g, this.now.t + k); this.store(); this.tell(); }
-    tell() { if (this.shut) return; const m = { i: this.id, s: this.seat, r: this.round, n: this.n }; post(this.ch, m); this.line.send(m); }
+    tell() { if (this.shut) return; const m = { i: this.id, s: this.seat, r: this.round, n: this.n, p: this.p }; post(this.ch, m); this.line.send(m); }
     /* 모형(3단계는 아이)이 올라온 높이를 바로 보낸다. 바로 이어져 있으면 1초에 스무 번까지, 아니면 올라오기 시작할 때만. */
     move(h, t) {
       h = Math.max(0, Math.min(1.1, h)); const rise = !this.up && h > 0.12; if (rise) this.up = true; else if (this.up && h < 0.08) this.up = false;
       if (this.direct) { if (t - this.sentAt >= 50 && (Math.abs(h - this.h) > 0.02 || t - this.sentAt > 400)) { this.h = h; this.sentAt = t; post(this.ch, { i: this.id, s: this.seat, r: this.round, n: this.n, h: Math.round(h * 100) }); } }
       else if (rise) this.line.send({ i: this.id, s: this.seat, r: this.round, n: this.n, u: 1 });
     }
-    store() { tab({ id: this.id, room: this.room, seat: this.seat, round: this.round, n: this.n }); }
+    store() { tab({ id: this.id, room: this.room, seat: this.seat, round: this.round, n: this.n, p: this.p }); }
     close() { this.shut = true; clearInterval(this.timer); if (this.pc) shut(this.pc); this.line.close(); }
   }
   /* 열린 방은 하나뿐이다. 다른 화면으로 나가면 방에서도 나온다. */
@@ -1137,7 +1139,7 @@ window.Starlab = (function () {
   }
   /* 아이 화면이 지금 보여 줄 상태. 다른 단계의 방이면 'other' */
   const stateOf = (room, stage) => (!room.alive ? 'lost' : room.now.w !== stage ? 'other' : room.now.p);
-  const placeOf = (w) => (w === 19 ? '여러분은 할 수 있어요 1단계 타겟 맞추기' : w > 10 ? `여러분은 할 수 있어요 ${w - 10}단계` : `피트니스 가젯 ${w}단계`), otherText = (room) => `선생님은 ${placeOf(room.now.w)}를 해요.<br>그 단계로 들어가요`; // 놀이공원 단계는 11부터
+  const PLACE = { 11: '더 해 보기 불빛 암호', 12: '더 해 보기 큰 회전목마', 13: '3단계', 14: '4단계', 15: '5단계', 16: '6단계', 17: '7단계', 18: '8단계', 19: '1단계', 20: '2단계' }, placeOf = (w) => (PLACE[w] ? `여러분은 할 수 있어요 ${PLACE[w]}` : `피트니스 가젯 ${w}단계`), otherText = (room) => `선생님은 ${placeOf(room.now.w)}에 있어요.<br>그곳으로 들어가요`; // 놀이공원 단계는 11부터
   /* 선생님 화면의 글: 하는 동안은 남은 시간, 끝나면 모자란 만큼 */
   const clockText = (room, unit) => (room.up ? `시간이 다 됐어요!<br>${room.goal - room.total}${unit} 남았어요` : room.state === 'play' && room.limit ? `남은 시간 ${S.secText(room.left) === '무제한' ? '0초' : S.secText(room.left)}` : `${room.here}명 들어왔어요`);
   const leftText = (room) => (room.now.l === null || room.now.l === undefined ? '' : `<br>남은 시간 ${room.now.l ? S.secText(room.now.l) : '0초'}`);
@@ -1423,14 +1425,14 @@ window.Starlab = (function () {
     }
     function open() {
       if (arrived()) return party();
-      const { virtual, hub } = S.link; let shown = null, quiet = 0, control = null;
+      const { virtual, hub } = S.link, rush = o.rush ? window.ParkRush(o.rush) : null; let shown = null, quiet = 0, control = null;
       const score = () => `<b>${group.total} / ${group.goal}</b>`;
       const me = {
         goal: true, mine: 0, going: false, over: false, t0: null, group, p, virtual, hub,
         /* 목표에 n을 더한다. 아이의 코드가 돌고 있을 때만 된다. */
         add(n, t, text) {
           if (!me.going || me.over || arrived()) return false; if (!(o.codeOk || S.codeOk)()) { me.hint(o.noCode, t); return false; }
-          me.began(t); me.mine += n; group.total = Math.min(group.goal, group.total + n); goalShow(); S.beep(n > 1 ? [660, 880, 1175] : [660, 880], 0.07); shown = null;
+          me.began(t); if (rush) n += rush.gain(n, t); me.mine += n; group.total = Math.min(group.goal, group.total + n); goalShow(); S.beep(n > 1 ? [660, 880, 1175] : [660, 880], 0.07); shown = null;
           if (text) me.hint(text, t); if (arrived()) setTimeout(() => { if (!me.over && S.isView(me)) end(); }, 900); return true;
         },
         began(t) { if (me.going && me.t0 === null) me.t0 = t; },
@@ -1438,7 +1440,7 @@ window.Starlab = (function () {
         redraw() { shown = null; },
         frame(t) {
           o.frame(me, t); if (!me.going || me.over) return;
-          if (t > quiet) label(t); if (group.secs && me.t0 !== null && t - me.t0 > group.secs * 1000) end();
+          if (rush) rush.frame(t, me.t0 !== null, group.secs && me.t0 !== null ? Math.max(0, Math.ceil(group.secs - (t - me.t0) / 1000)) : null, group.secs); if (t > quiet) label(t); if (group.secs && me.t0 !== null && t - me.t0 > group.secs * 1000) end();
         },
         nocode(t) { if (me.going && !me.over) me.hint(o.noCode, t); },
       };
@@ -1449,20 +1451,20 @@ window.Starlab = (function () {
       };
       const end = () => {
         me.over = true; if (virtual && hub) hub.stop(); if (arrived()) return party();
-        S.beep([523, 659, 784]); S.popup(me.mine ? `${me.mine}${o.unit} 더했어요!` : '아직 하나도 못 했어요', [me.mine ? `우리 반 목표까지 ${group.goal - group.total}${o.unit} 남았어요.` : o.zero]);
+        if (rush) rush.frame(0, false); S.beep(rush && me.mine ? [523, 659, 784, 1047] : [523, 659, 784]); S.popup(me.mine ? `${me.mine}${o.unit} 더했어요!` : '아직 하나도 못 했어요', [...(rush && rush.won ? [`번개 미션 ${rush.won}번 성공!`] : []), me.mine ? `우리 반 목표까지 ${group.goal - group.total}${o.unit} 남았어요.` : o.zero], rush && me.mine ? Math.min(3, 1 + rush.won) : undefined);
         S.clear();
         if (virtual) button('다음 친구', open);
         else { const next = () => S.prepare(o.stage, open); next.lost = o.home; button('다음 친구 모형 연결하기', () => S.connect(next)); button('같은 모형으로 또 하기', open, 'go second'); line('다음 친구는 스파이크 앱에서 허브 연결을 끊고 나와요.', 'small'); }
         button('다른 것 하기', o.menu, 'go second');
       };
       for (const k in S.link.counters) S.link.counters[k].reset();
-      S.show(me); S.draw(o.scene()); goalShow(); if (o.start) o.start(me); label(0);
+      S.show(me); S.draw(o.scene()); if (rush) rush.mount(); goalShow(); if (o.start) o.start(me); label(0);
       const start = (t) => { for (const k in S.link.counters) S.link.counters[k].reset(); me.going = true; shown = null; if (o.go) o.go(me, S.now()); };
       set.goal = group.goal;
       const goal = S.side('우리 반 목표', number(set, 'goal', Math.max(min, Math.ceil((group.total + 1) / step) * step), max, step, () => { group.goal = set.goal; goalShow(); me.redraw(); label(0); })), time = S.side('한 사람 시간', S.timePick(group, 'secs', goalShow));
       if (virtual) {
         control = o.practice(me); const box = S.side();
-        const g = button('시작', () => { g.remove(); goal.remove(); time.remove(); start(); control.go(); if (!group.secs) button('차례 마치기', end, 'go second', box).style.marginTop = '14px'; for (const b of control.keys) b.disabled = false; if (o.live) o.live(me); control.keys[0].focus(); }, 'go', box);
+        const g = button('시작', () => { g.remove(); goal.remove(); time.remove(); start(); control.go(); if (!group.secs) button('차례 마치기', end, 'go second', box).style.marginTop = '14px'; for (const b of control.keys) b.disabled = false; if (o.live) o.live(me); control.keys[0].focus({ preventScroll: true }); }, 'go', box);
         for (const b of control.keys) { b.disabled = true; box.append(b); } line(control.text, 'small');
       } else {
         o.ready.forEach((x, i) => line(x, i ? 'small' : ''));
@@ -1489,7 +1491,7 @@ window.Starlab = (function () {
     const SONG = [523, 659, 784, 1047, 1319];
 
     function teach() {
-      const room = R.enter(() => new R.Teacher(stageNo, k.goal[0])), kids = R.kidsRow(room); let me, shown = '', count = null, ended = false, upShown = room.up, last = null; const slow = S.now() + 9000;
+      const room = R.enter(() => new R.Teacher(stageNo, k.goal[0])), kids = R.kidsRow(room); let me, shown = '', count = null, ended = false, upShown = room.up, last = null; const slow = S.now() + 9000; if (o.rush && !room.limit && !room.total) room.limit = 60;
       const scene = () => {
         me.party = false; me.spin = room.total; ended = false; // 아래에 아이들 자리를 두려고 게임 그림을 조금 줄인다
         S.draw(`<g transform="translate(70 0) scale(.86)">${o.scene()}</g><g id="kids"></g><text id="big" x="660" y="190" text-anchor="middle" font-size="150" fill="#fff" stroke="${C.ink}" stroke-width="8" paint-order="stroke" font-family="inherit"></text>`); if (o.start) o.start(me);
@@ -1499,7 +1501,7 @@ window.Starlab = (function () {
         if (room.state === 'wait' || room.state === 'stop') {
           button(room.total ? (room.up ? '시간을 다시 주고 이어서 하기' : '이어서 하기') : '다 같이 시작!', () => { S.beep([523, 523, 523]); count = S.now(); room.set('count'); panel(); });
           if (!room.total) S.side('우리 반 목표', number(room, 'goal', k.goal[1], k.goal[2], k.goal[3], () => { room.store(); room.tell(); })); if (!room.total || room.up) R.timeSide(room);
-          line(`아이들은 ${o.app || '피트니스 가젯'} ${showNo}단계, "${k.name}"를 누르고 방 번호를 넣어요.`, 'small');
+          line(`아이들은 ${o.app || '피트니스 가젯'} ${o.step || showNo + '단계'}, "${k.name}"를 누르고 방 번호를 넣어요.`, 'small');
         } else if (room.state === 'play' || room.state === 'count') button('멈추기', () => { count = null; $('big').textContent = ''; room.set('stop'); panel(); }, 'go second');
         else button('한 번 더 하기', () => { room.again(); scene(); panel(); });
         if (room.total && room.state === 'stop') { const b = button('0부터 새로 시작', () => { if (b.dataset.sure) { room.again(); scene(); panel(); } else { b.dataset.sure = 1; b.textContent = '정말 0부터 할까요?'; } }, 'go second'); }
@@ -1526,13 +1528,13 @@ window.Starlab = (function () {
     }
 
     function roomRun(room) {
-      const { virtual, hub } = S.link, slow = S.now() + 9000, round = room.round; let state = '', shown = '', scold = 0;
+      const { virtual, hub } = S.link, slow = S.now() + 9000, round = room.round, rush = o.rush ? window.ParkRush(o.rush) : null; let state = '', shown = '', scold = 0, full = 0;
       const put = (s) => { s += `<b>${room.now.t} / ${room.now.g}</b>`; if (s !== shown) { shown = s; hud(s); } };
       const me = {
         goal: true, mine: 0, going: false, over: false, party: false, t0: null, virtual, hub, group: { get total() { return room.now.t; }, get goal() { return room.now.g; } }, p: () => Math.min(1, room.now.t / room.now.g),
         add(n, t, text) {
           if (!me.going) return false; if (!(o.codeOk || S.codeOk)()) { me.hint(o.noCode, t); return false; }
-          room.add(n); me.mine = room.n; S.beep(n > 1 ? [660, 880, 1175] : [660, 880], 0.07); if (text) me.hint(text, t); return true;
+          if (rush) n += rush.gain(n, t); room.add(n); me.mine = room.n; S.beep(n > 1 ? [660, 880, 1175] : [660, 880], 0.07); if (text) me.hint(text, t); return true;
         },
         began() {}, redraw() {}, hint(text, t) { scold = t + 1400; put(text); }, nocode(t) { if (me.going) me.hint(o.noCode, t); },
         frame(t) {
@@ -1542,12 +1544,12 @@ window.Starlab = (function () {
             me.going = now === 'play'; scold = 0; if (me.going) { resetAll(); S.beep([1047], 0.3); if (o.go) o.go(me, t); }
             if (now === 'done' && !me.party) { me.party = true; confettiOn(); S.beep(SONG, 0.14); } state = now;
           }
-          o.frame(me, t); bar(room.now.g, room.now.t); if (me.party) confetti(t); if (me.going) room.move(k.lift(me, t), t); if (t < scold) return;
+          o.frame(me, t); if (rush) { const l = room.now.l === undefined ? null : room.now.l; full = now === 'play' ? Math.max(full, l || 0) : 0; rush.frame(t, me.going, l, full); } bar(room.now.g, room.now.t); if (me.party) confetti(t); if (me.going) room.move(k.lift(me, t), t); if (t < scold) return;
           put(me.party ? o.won.join('<br>') : now === 'other' ? R.otherText(room) : now === 'lost' ? (t > slow ? '방을 찾지 못했어요.<br>번호를 확인해요' : `${room.room} 방에 들어가는 중`) : now === 'count' ? '준비!' : now === 'play' ? `${o.extra(me)} · 내가 ${room.n}${o.unit}${R.leftText(room)}` : now === 'stop' ? (room.now.e ? '시간이 다 됐어요!' : '잠깐 쉬어요') : '들어왔어요!<br>선생님이 시작하면 해요');
         },
       };
       for (const x in o.on) me[x] = (v, t) => o.on[x](me, v, t);
-      resetAll(); S.show(me); S.draw(o.scene()); if (o.start) o.start(me);
+      resetAll(); S.show(me); S.draw(o.scene()); if (rush) rush.mount(); if (o.start) o.start(me);
       if (virtual) { const c = o.practice(me), code = $('panel').querySelector('.code'); if (code) code.remove(); S.side(...c.keys); line(c.text, 'small'); c.go(); } else { o.ready.forEach((x, i) => line(x, i ? 'small' : '')); line(k.run); } if (o.live) o.live(me);
       line(`${room.room} 방, 내 번호 ${room.seat}번`, 'small'); button('방에서 나가기', () => { if (virtual && hub) hub.stop(); o.menu(); }, 'link'); R.stay(me);
     }
@@ -1970,6 +1972,34 @@ window.Starlab = (function () {
 })();
 </script>
 <script>
+/* 마무리 게임을 끝까지 두근거리게: 번개 미션(갈수록 어려워진다), 황금 시간(끝나기 전 점수 두 배, 역전 기회), 마지막 5초 세기.
+   cfg = { needs: [점수…], secs: [초…], bonus, unit }. needs가 없으면 미션 없이 황금 시간과 5초만 있다. */
+window.ParkRush = function (cfg = {}) {
+  const S = window.Starlab, { C } = window.Fitness, FONT = 'font-family="Jua, NanumSquareRound, sans-serif"', $ = (id) => document.getElementById(id), put = (id, s) => { const e = $(id); if (e && e.dataset.s !== s) { e.dataset.s = s; e.innerHTML = s; } };
+  const u = { won: 0, lv: 0, gold: false }; let card = null, next = null, flash = null, five = null;
+  const tell = (text, color, t, ms = 1900) => { flash = { text, color, t, until: t + ms }; };
+  u.mount = () => $('scene').insertAdjacentHTML('beforeend', `<g id="rushBox" style="pointer-events:none"></g><text id="rushFive" x="500" y="345" text-anchor="middle" font-size="210" fill="#fff" stroke="${C.ink}" stroke-width="10" paint-order="stroke" ${FONT} style="pointer-events:none"></text>`);
+  u.reset = () => { card = null; next = null; flash = null; five = null; u.gold = false; };
+  /* n점을 얻었을 때 더 받을 점수 */
+  u.gain = (n, t) => {
+    let more = u.gold && n > 0 ? n : 0; if (card && n > 0) { card.got += n; if (card.got >= card.need) { more += cfg.bonus; u.won++; u.lv = Math.min(cfg.needs.length - 1, u.lv + 1); tell(`번개 미션 성공! +${cfg.bonus}`, '#0f8a7f', t); card = null; next = t + 4200; S.beep([784, 988, 1175, 1568], 0.08); } } return more;
+  };
+  /* left: 남은 초(시간 제한이 없으면 null), full: 한 사람 시간, on: 시간이 가고 있다 */
+  u.frame = (t, on, left, full) => {
+    if (!on) { if (next !== null || card || flash) u.reset(); put('rushBox', ''); put('rushFive', ''); return; }
+    const gold = left !== null && left > 0 && left <= Math.min(15, Math.ceil((full || 45) / 3)); if (gold && !u.gold) { tell('황금 시간! 점수 두 배', '#b9860b', t, 2600); S.beep([1047, 1319, 1568, 2093], 0.09); } u.gold = gold;
+    if (cfg.needs) {
+      if (next === null) next = t + 3500; if (!card && t > next && (left === null || left > cfg.secs[u.lv] * 0.6)) { card = { need: cfg.needs[u.lv], got: 0, t, sec: cfg.secs[u.lv] }; S.beep([1319, 1047, 1319], 0.07); }
+      if (card && t - card.t > card.sec * 1000) { card = null; next = t + 3200; tell('아깝다! 다음 번개를 기다려요', '#5b6486', t); S.tone(220, { sec: 0.25, vol: 0.12 }); }
+    }
+    const f = flash && t < flash.until ? flash : null, w = 470, x = 975 - w, text = f ? f.text : card ? `번개! ${Math.max(0, Math.ceil(card.sec - (t - card.t) / 1000))}초 안에 ${card.need}${cfg.unit}` : gold ? '황금 시간! 점수 두 배' : '', bg = f ? f.color : card ? '#c2410c' : '#b9860b', part = card && !f ? 1 - (t - card.t) / (card.sec * 1000) : 0;
+    put('rushBox', text ? `<g transform="translate(${x} 18)"><rect width="${w}" height="62" rx="18" fill="${bg}" stroke="#fff" stroke-width="4"/>${part > 0 ? `<rect x="14" y="49" width="${(442 * part).toFixed(0)}" height="6" rx="3" fill="#ffd23f"/>` : ''}<text x="${w / 2}" y="${part > 0 ? 38 : 42}" text-anchor="middle" font-size="31" fill="#fff" ${FONT}>${text}</text></g>` : '');
+    const s = left !== null && left > 0 && left <= 5 ? String(left) : ''; put('rushFive', s); if (s && s !== five) S.beep([880], 0.08); five = s;
+  };
+  return u;
+};
+</script>
+<script>
 /* 달나라 놀이공원(S01)에 쓰는 그림. 모두 직접 그린 도형이다. */
 (function (root) {
   const { C, rabbit, turtle, moonland, lights, lantern, star } = root.Fitness || require('./fitness-art.js').Fitness;
@@ -2045,7 +2075,7 @@ window.Starlab = (function () {
 })();
 </script>
 <script>
-/* 다섯 부품 그림(1단계 1차시). 모두 직접 그린 도형이다. 가운데가 (0,0), 너비 120쯤 */
+/* 다섯 부품 그림(1단계). 모두 직접 그린 도형이다. 가운데가 (0,0), 너비 120쯤 */
 (function (root) {
   const { C } = root.Fitness, P = root.Park, ln = (w = 4) => `stroke="${C.ink}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"`;
   const disc = (r, turn) => `<circle r="${r}" fill="#dfe8ff"/><g transform="rotate(${turn.toFixed(1)})"><circle r="${r * 0.2}" fill="${C.azure}"/><path d="M0 ${-r * 0.42} V${-r * 0.9}" stroke="${C.red}" stroke-width="${r * 0.2}"/></g>`;
@@ -2062,7 +2092,7 @@ window.Starlab = (function () {
 })(typeof window === 'undefined' ? module.exports : window);
 </script>
 <script>
-/* 놀이공원 1단계 1차시: 다섯 부품(라지 모터, 미디엄 모터, 포스·거리·컬러 센서)을 손으로 만져 알아보고, 센서로 연주하고, 부품마다 과녁을 맞힌다.
+/* 놀이공원 1단계: 다섯 부품(라지 모터, 미디엄 모터, 포스·거리·컬러 센서)을 손으로 만져 알아보고, 센서로 연주하고, 부품마다 과녁을 맞힌다.
    어느 자리에 꽂아도 부품의 종류로 알아본다. 코드 없이 손으로 하는 게임이라 프로그램이 돌지 않아도 된다. */
 (function () {
   const S = window.Starlab, { C, star, rabbit, lights, moonland } = Fitness, { park, PART, KIND, HUE, FACE } = Park, { button, line, at, hud } = S, $ = (id) => document.getElementById(id);
@@ -2228,7 +2258,7 @@ window.Starlab = (function () {
   }
   const kindsOf = (s) => s.aims.map((a) => a.k);
   const shoot = FitnessTogether({
-    id: 19, no: 1, app: '여러분은 할 수 있어요', stages: () => window.ParkStages(), stage: null, menu: () => menu(), home: () => open(), title: '타겟 맞추기', unit: '점', goal: [300, 50, 3000, 50], seconds: 120, noCode: '', codeOk: () => true,
+    id: 19, no: 1, app: '여러분은 할 수 있어요', stages: () => window.ParkStages(), get stage() { return ParkLab.stage; }, menu: () => menu(), home: () => open(), title: '타겟 맞추기', unit: '점', rush: { needs: [10, 15, 20], secs: [14, 14, 14], bonus: 10, unit: '점' }, goal: [400, 50, 3000, 50], seconds: 120, noCode: '', codeOk: () => true,
     room: { name: '동시에 타겟 맞추기', goal: [500, 50, 9000, 50], run: '선생님 화면에서 셋, 둘, 하나가 끝나면 과녁이 나와요. 부품마다 한 사람씩 맡아요.', lift: (me, t) => Math.max(0, 1 - (t - (me.pop || -9999)) / 500) },
     ready: ['다섯 부품을 모두 꽂고, 누가 무엇을 맡을지 정해요.', '과녁에 맞춘 채로 잠깐 멈추면 명중이에요. 맞힐수록 어려워져요!'], run: '나온 부품을 움직여 과녁 한가운데에 맞춰요.', from: '첫 명중', zero: '숫자를 보면서 천천히 맞춰 볼까요?', won: ['과녁을 모두 맞혔어요.', '오늘의 명사수는 우리 반!'],
     scene: () => park() + `<rect width="1000" height="540" fill="#172352" opacity=".4"/><g transform="translate(${BX} ${BY})">${rings}<circle id="hold" r="${BR + 12}" fill="none" stroke="${C.leaf}" stroke-width="13" stroke-dasharray="0 9999" transform="rotate(-90)"/><g id="dart"></g><g id="verdict"></g></g><g id="ask"></g><g id="hero"></g>`,
@@ -2260,28 +2290,28 @@ window.Starlab = (function () {
     else line('우리가 만든 웃는 얼굴 프로그램을 허브 버튼으로 시작해요.');
     button('놀이공원 문 열기', () => { if (!count) { hud('먼저 웃는 얼굴을<br>켜 볼까요?'); return; } if (v) S.link.hub.stop(); S.popup('놀이공원 첫날, 성공!', ['허브를 켜고, 부품을 만나고, 웃는 얼굴까지 켰어요.'], 3); S.beep([523, 659, 784, 1047, 1319], 0.13); S.clear(); button('다음 모둠', () => { S.prepare(stage(), smile); }); button('다른 것 하기', menu, 'go second'); }, 'go second'); button('그만하기', menu, 'link');
   }
-  const stage = () => ParkLab.stage, menu = () => ParkLab.stage.menu(), open = () => window.ParkStage1.open();
+  const stage = () => ParkLab.stage, menu = () => ParkLab.stage.menu(), open = () => S.prepare(ParkLab.stage, menu);
   const mini = (k, x, s = 0.62) => `<g transform="translate(${x} -4) scale(${s})">${PART[k](k === 'color' ? HUE.red[1] : 0)}</g>`, board = (r) => `<g transform="scale(${r / BR})">${rings}</g>`;
   window.ParkLab = {
     stage: null, teacher: shoot.teach, together: shoot.roomName, shoot,
     items: () => [
-      { name: '부품 탐험', sub: '다섯 부품을 만져 봐요', note: '1차시', open: explore, pic: mini('large', -70) + mini('force', 0, 0.7) + mini('color', 66) },
-      { name: '센서 연주하기', sub: '손, 세기, 색으로 음악을!', note: '1차시', open: () => band(), pic: RAIN.slice(0, 7).map((c, i) => `<rect x="${-77 + i * 22}" y="${20 - i * 11}" width="19" height="${34 + i * 9}" rx="5" fill="${c}"/>`).join('') },
-      { name: '타겟 맞추기', sub: '점점 어려워지는 과녁', note: '1차시 · ' + shoot.left(), open: shoot.open, pic: board(52) },
+      { name: '부품 탐험', sub: '다섯 부품을 만져 봐요', note: '1단계', open: explore, pic: mini('large', -70) + mini('force', 0, 0.7) + mini('color', 66) },
+      { name: '센서 연주하기', sub: '손, 세기, 색으로 음악을!', note: '1단계', open: () => band(), pic: RAIN.slice(0, 7).map((c, i) => `<rect x="${-77 + i * 22}" y="${20 - i * 11}" width="19" height="${34 + i * 9}" rx="5" fill="${c}"/>`).join('') },
+      { name: '타겟 맞추기', sub: '점점 어려워지는 과녁', note: '1단계 · ' + shoot.left(), open: shoot.open, pic: board(52) },
       shoot.card(board(44)),
-      { name: '달님의 웃는 얼굴', sub: '첫 코딩: 얼굴을 켜요', note: '1차시 마무리', open: smile, pic: `<circle r="56" fill="${C.moon}"/>${lights(FACE, 15, '#f7892b')}` },
+      { name: '달님의 웃는 얼굴', sub: '첫 코딩: 얼굴을 켜요', note: '1단계 마무리', open: smile, pic: `<circle r="56" fill="${C.moon}"/>${lights(FACE, 15, '#f7892b')}` },
     ],
   };
 })();
 </script>
 <script>
-/* 놀이공원 1단계 불빛 암호. 모형: 허브 하나. 허브 화면에 켜진 그림을 읽는다.
+/* 놀이공원 더 해 보기: 불빛 암호. 모형: 허브 하나. 허브 화면에 켜진 그림을 읽는다.
    아이들이 코딩하는 것: 문지기와 똑같은 그림 켜기(문지기의 암호), 내 그림 여러 장을 차례로 켜기(등불 축제). */
 (function () {
   const S = window.Starlab, { C, rabbit, lights, lantern } = Fitness, { FACE, HEART, KEY, TINT, hub, park, gate } = Park, { lightOk, lit } = ParkKit, { block, blank, button, line, at, hud } = S, $ = (id) => document.getElementById(id);
   const NONE = Array(25).fill(0), NOCODE = '허브 그림은 우리 코드가 켜야 해요!', LEAST = 3;
-  const stage = { key: 'parkhub', title: '1단계<br>허브와 불빛 암호', backName: '단계 고르기', back: () => window.ParkStages(), backdrop: () => park(), figure: (h) => hub(h > 0.3 ? FACE : NONE), parts: [], sensors: { light: () => new Motion.LightWatch(), parts: () => new Motion.PartsWatch() }, model: { axes: {}, light: true, lab: true } };
-  ParkLab.stage = stage;
+  const stage = { key: 'parkhub', title: '더 해 보기<br>불빛 암호와 등불', backName: '놀이 고르기', back: () => window.ParkMore(), backdrop: () => park(), figure: (h) => hub(h > 0.3 ? FACE : NONE), parts: [], sensors: { light: () => new Motion.LightWatch(), parts: () => new Motion.PartsWatch() }, model: { axes: {}, light: true, lab: true } };
+  ParkLab.stage = { ...stage, backName: '단계 고르기', back: () => window.ParkStages(), key: 'parklab', title: '1단계<br>허브와 다섯 친구', menu: () => labMenu() };
   const now = () => { const w = S.link.sensors.light; return w && w.now ? [...w.now].map(Number) : NONE; };
   let shown = ''; const hubShow = (on) => { const e = $('hubart'), k = on.join(''); if (e && (k !== shown || !e.innerHTML)) { shown = k; e.innerHTML = hub(on); } };
 
@@ -2327,7 +2357,7 @@ window.Starlab = (function () {
   const MANY = 60, SPOT = Array.from({ length: MANY }, (_, i) => { const row = Math.floor(i / 15), u = ((i % 15) + 0.5) / 15; return [300 + u * 660, 92 + row * 74 + Math.sin(u * Math.PI) * 34]; });
   let used = new Set(), flying = [];
   const fest = FitnessTogether({
-    id: 11, no: 1, app: '여러분은 할 수 있어요', stages: () => window.ParkStages(), stage, menu: () => menu(), home: () => open(), title: '다 같이 등불 축제', unit: '개', goal: [50, 10, 500, 10], seconds: 30, noCode: NOCODE, codeOk: lightOk,
+    id: 11, no: 1, step: '더 해 보기', app: '여러분은 할 수 있어요', stages: () => window.ParkStages(), stage, menu: () => menu(), home: () => S.prepare(stage, menu), title: '다 같이 등불 축제', unit: '개', goal: [50, 10, 500, 10], seconds: 30, noCode: NOCODE, codeOk: lightOk,
     room: { name: '동시에 등불 축제', goal: [80, 10, 900, 10], run: '우리가 만든 등불 프로그램을 시작해요. 선생님 화면에서 셋, 둘, 하나가 끝나면 시작! 새 그림 한 장마다 등불이 하나 켜져요.', lift: (me, t) => Math.max(0, 1 - (t - (me.pop || -9999)) / 500) },
     ready: ['허브 화면이 잘 보이게 들어요.', '서로 다른 그림 한 장마다 등불이 하나 켜져요. 같은 그림은 한 번만 세요.'], run: '우리가 만든 등불 프로그램을 시작해요!', from: '첫 그림', zero: '그림을 세 칸 넘게 그려 볼까요?', won: ['등불을 모두 켰어요.', '놀이공원이 환해졌어요!'],
     scene: () => park(`<g fill="none" stroke="#dfe8ff" stroke-width="2.5">${[0, 1, 2, 3].map((r) => `<path d="M300 ${58 + r * 74} Q630 ${126 + r * 74} 960 ${58 + r * 74}"/>`).join('')}</g>`) + SPOT.map(([x, y], i) => `<g id="l${i}" transform="translate(${x.toFixed(0)} ${y.toFixed(0)}) scale(.62)">${lantern('#3a477f')}</g>`).join('') + `<g id="hubart" transform="translate(150 380) scale(.86)"></g><ellipse cx="330" cy="492" rx="46" ry="10" fill="${C.crater}"/><g id="hero">${rabbit()}</g>`,
@@ -2347,22 +2377,25 @@ window.Starlab = (function () {
 
   function menu() {
     shown = ''; FitnessMenu(stage, park(`<g transform="translate(620 470) scale(.9)">${gate(0)}</g>`) + `<g id="hubart" transform="translate(250 340) scale(1.1)"></g>`, (t) => hubShow([FACE, HEART, KEY][Math.floor(t / 1200) % 3]), [
-      ...ParkLab.items(),
-      { name: '문지기의 암호', sub: '첫 코딩: 똑같은 그림을 켜요', note: '2차시', open: guard, pic: `<g transform="translate(-52 0)">${lights(FACE, 17)}</g><g transform="translate(50 54) scale(.4)">${gate(0.5)}</g>` },
-      { name: '다 같이 등불 축제', sub: '새 그림 한 장마다 등불 하나!', note: '2차시 · ' + fest.left(), open: fest.open, pic: [-66, -22, 22, 66].map((x, i) => `<g transform="translate(${x} ${i % 2 ? 8 : -8})">${lantern(TINT[i])}</g>`).join('') },
+      { name: '문지기의 암호', sub: '첫 코딩: 똑같은 그림을 켜요', note: '첫 코딩', open: guard, pic: `<g transform="translate(-52 0)">${lights(FACE, 17)}</g><g transform="translate(50 54) scale(.4)">${gate(0.5)}</g>` },
+      { name: '다 같이 등불 축제', sub: '새 그림 한 장마다 등불 하나!', note: fest.left(), open: fest.open, pic: [-66, -22, 22, 66].map((x, i) => `<g transform="translate(${x} ${i % 2 ? 8 : -8})">${lantern(TINT[i])}</g>`).join('') },
       fest.card([0, 44].map((x, i) => `<g transform="translate(${x} -4)">${lantern(TINT[i])}</g>`).join('')),
     ]);
   }
-  stage.menu = menu; const open = () => S.prepare(stage, menu);
-  window.ParkStage1 = { together: fest.roomName, teacher: fest.teach, name: '불빛 암호', sub: '허브 화면', open, pic: `<g transform="scale(.52)">${hub(FACE)}</g>`, note: fest.note };
+  /* 1단계: 부품 다섯 개를 만지는 게임 */
+  function labMenu() { shown = ''; FitnessMenu(ParkLab.stage, park(`<g transform="translate(620 470) scale(.9)">${gate(0)}</g>`) + `<g id="hubart" transform="translate(250 340) scale(1.1)"></g>`, (t) => hubShow([FACE, HEART, KEY][Math.floor(t / 1200) % 3]), ParkLab.items()); }
+  const open = () => S.prepare(stage, menu);
+  stage.menu = menu;
+  ParkLab.start = () => S.prepare(ParkLab.stage, labMenu);
+  window.ParkStage1 = { together: fest.roomName, teacher: fest.teach, name: '불빛 암호', sub: '문지기와 등불 축제', open, pic: `<g transform="scale(.52)">${hub(FACE)}</g>`, note: fest.note };
 })();
 </script>
 <script>
-/* 놀이공원 2단계 회전목마. 모형: 교재의 회전목마(모터 A, 힘 센서 B). 모터 한 바퀴가 회전목마 한 바퀴다.
+/* 놀이공원 더 해 보기: 큰 회전목마. 모형: 교재의 회전목마(모터 A, 힘 센서 B). 모터 한 바퀴가 회전목마 한 바퀴다.
    아이들이 코딩하는 것: 한쪽으로 돌고 반대쪽으로 돌기(약속한 바퀴), 힘 센서를 누르면 돌기(손님 태우기). */
 (function () {
   const S = window.Starlab, { C, rabbit, star } = Fitness, { carousel, force, park, tent } = Park, { block, blank, button, line, at, hud, number } = S, $ = (id) => document.getElementById(id);
-  const stage = { key: 'carousel', title: '2단계<br>회전목마', backName: '단계 고르기', back: () => window.ParkStages(), backdrop: () => park(), figure: (h) => `<g transform="translate(0 76)">${carousel(h * 0.5)}</g>`, parts: [[0, 'motor', '회전목마 모터'], [1, 'force', '힘 센서']], turns: { main: 0 }, model: { axes: { main: [{ port: 0, sign: 1 }] }, touch: 1 } };
+  const stage = { key: 'carousel', title: '더 해 보기<br>큰 회전목마', backName: '놀이 고르기', back: () => window.ParkMore(), backdrop: () => park(), figure: (h) => `<g transform="translate(0 76)">${carousel(h * 0.5)}</g>`, parts: [[0, 'motor', '회전목마 모터'], [1, 'force', '힘 센서']], turns: { main: 0 }, model: { axes: { main: [{ port: 0, sign: 1 }] }, touch: 1 } };
   const NOCODE = '우리 코드가 회전목마를 돌려야 해요!';
   let last = null, live = null; const body = (turns) => { const k = turns.toFixed(2), e = $('ride'); if (e && (k !== last || !e.innerHTML)) { last = k; e.innerHTML = carousel(turns); } };
   const spin = () => { const c = S.link.counters.main; return c && c.segs ? c.segs.reduce((a, b) => a + b, 0) / 360 : 0; };
@@ -2394,7 +2427,7 @@ window.Starlab = (function () {
   // ---------- 다 같이 손님 태우기: 한 번 누를 때마다 한 명 ----------
   const LINE = 12;
   const ride = FitnessTogether({
-    id: 12, no: 2, app: '여러분은 할 수 있어요', stages: () => window.ParkStages(), stage, menu: () => menu(), home: () => open(), title: '다 같이 손님 태우기', unit: '명', goal: [80, 10, 900, 10], seconds: 30, noCode: NOCODE,
+    id: 12, no: 2, step: '더 해 보기', app: '여러분은 할 수 있어요', stages: () => window.ParkStages(), stage, menu: () => menu(), home: () => open(), title: '다 같이 손님 태우기', unit: '명', goal: [80, 10, 900, 10], seconds: 30, noCode: NOCODE,
     room: { name: '동시에 손님 태우기', goal: [150, 10, 2000, 10], run: '우리가 만든 2번 프로그램을 시작해요. 선생님 화면에서 셋, 둘, 하나가 끝나면 힘 센서를 눌러요. 한 바퀴가 끝나면 다음 손님!', lift: () => Math.abs(Math.sin(spin() * Math.PI)) },
     ready: ['힘 센서를 손에 들고 준비해요.', '한 번 누르고 한 바퀴 돌면 손님 한 명이에요. 다 돌고 나서 다시 눌러요.'], run: '우리가 만든 2번 프로그램을 시작하고 힘 센서를 눌러요!', from: '첫 손님', zero: '힘 센서를 꾹 눌러 볼까요?', won: ['기다리던 손님을', '모두 태웠어요!'],
     scene: () => park() + `<g id="ride" transform="translate(560 474) scale(1.35)"></g><g id="line"></g><g id="press" transform="translate(120 250) scale(1.15)"></g>`,
@@ -2420,7 +2453,7 @@ window.Starlab = (function () {
     ]);
   }
   stage.menu = menu; const open = () => S.prepare(stage, menu);
-  window.ParkStage2 = { together: ride.roomName, teacher: ride.teach, name: '회전목마', sub: '모터와 힘 센서', open, pic: `<g transform="translate(-8 54) scale(.6)">${carousel(0.05)}</g>`, note: ride.note };
+  window.ParkStage2 = { together: ride.roomName, teacher: ride.teach, name: '큰 회전목마', sub: '모터와 힘 센서', open, pic: `<g transform="translate(-8 54) scale(.6)">${carousel(0.05)}</g>`, note: ride.note };
 })();
 </script>
 <script>
@@ -2466,7 +2499,7 @@ window.Starlab = (function () {
   // ---------- 다 같이 손님 마중: 50cm를 가면 한 명, 지난번보다 빠르면 한 명 더 ----------
   const run = { starts: -1, t0: null, far: 0, done: false, best: null, pop: -9999 };
   const fetchAll = FitnessTogether({
-    id: 13, no: 3, app: '여러분은 할 수 있어요', stages: () => window.ParkStages(), stage, menu: () => menu(), home: () => open(), title: '다 같이 손님 마중', unit: '명', goal: [20, 5, 300, 5], seconds: 90, noCode: NOCODE,
+    id: 13, no: 3, step: '3단계', rush: { needs: [1, 1, 2], secs: [20, 14, 14], bonus: 1, unit: '명' }, app: '여러분은 할 수 있어요', stages: () => window.ParkStages(), stage, menu: () => menu(), home: () => open(), title: '다 같이 손님 마중', unit: '명', goal: [30, 5, 300, 5], seconds: 90, noCode: NOCODE,
     room: { name: '동시에 손님 마중', goal: [40, 5, 900, 5], run: '우리가 만든 2번 프로그램을 시작해요. 메뚜기 앞발이 50cm 줄을 넘으면 "도착!"을 눌러요. 출발선에 다시 놓고 또 해요.', lift: () => Math.abs(Math.sin(turns() * Math.PI)) },
     ready: ['바닥에 50cm 떨어진 줄 두 개를 붙이고, 메뚜기 앞발을 출발선에 놓아요.', '도착하면 손님 한 명, 지난번 내 기록보다 빠르면 한 명 더! 바퀴는 쓰지 않아요.'], run: '우리가 만든 2번 프로그램을 시작하고, 도착선을 넘으면 "도착!"을 눌러요.', from: '첫 출발', zero: '도착선을 넘으면 "도착!"을 눌러 볼까요?', won: ['손님을 모두', '놀이공원으로 데려왔어요!'],
     scene: () => park(ROAD) + `<g transform="translate(300 474) scale(.7)">${flag()}</g><g transform="translate(880 474)"><g transform="scale(1.05)">${tent(C.red)}</g></g><g id="bug"></g><g id="crowd"></g>`,
@@ -2540,7 +2573,7 @@ window.Starlab = (function () {
   // ---------- 다 같이 큰 문 열기: 줄다리기를 하는 두 메뚜기의 힘을 모두 더한다 ----------
   let pull = 0, rope = null;
   const door = FitnessTogether({
-    id: 14, no: 4, app: '여러분은 할 수 있어요', stages: () => window.ParkStages(), stage, menu: () => menu(), home: () => open(), title: '다 같이 큰 문 열기', unit: '힘', goal: [500, 100, 4000, 50], seconds: 20, noCode: NOCODE,
+    id: 14, no: 4, step: '4단계', rush: { needs: [12, 16, 20], secs: [5, 5, 5], bonus: 10, unit: '힘' }, app: '여러분은 할 수 있어요', stages: () => window.ParkStages(), stage, menu: () => menu(), home: () => open(), title: '다 같이 큰 문 열기', unit: '힘', goal: [700, 100, 4000, 50], seconds: 20, noCode: NOCODE,
     room: { name: '동시에 큰 문 열기', goal: [1000, 100, 9000, 100], run: '두 메뚜기를 줄로 잇고 우리가 만든 2번 프로그램을 시작해요. 선생님 화면에서 셋, 둘, 하나가 끝나면 당겨요! 끌려가도 괜찮아요. 두 메뚜기의 힘을 모두 더해요.', lift: () => Math.abs(Math.sin(turns() * Math.PI)) },
     ready: ['두 메뚜기를 서로 등지게 놓고 30cm 줄로 이어요.', '연결한 메뚜기의 다리 하나가 한 바퀴 돌 때마다 힘 하나! 끌려가도 힘은 모여요.'], run: '두 메뚜기가 함께 2번 프로그램을 시작해요!', from: '첫 움직임', zero: '줄이 다리에 걸리지 않았나요?', won: ['힘을 모아', '큰 문을 활짝 열었어요!'],
     scene: () => park(ROAD) + `<g id="gate" transform="translate(770 472) scale(1.2)"></g><path id="rope" fill="none" stroke="#a9744a" stroke-width="9" stroke-linecap="round"/><g id="bug"></g>`,
@@ -2701,7 +2734,7 @@ window.Starlab = (function () {
   // ---------- 다 같이 표 뽑기: 나온 수만큼 놀이기구 표가 생긴다 ----------
   let last = [], pop = -9999;
   const draw = FitnessTogether({
-    id: 15, no: 5, app: APP, stages: () => window.ParkStages(), stage, menu: () => menu(), home: () => open(), title: '다 같이 표 뽑기', unit: '장', goal: [200, 10, 2000, 10], seconds: 30, noCode: NOCODE, codeOk: lightOk,
+    id: 15, no: 5, step: '5단계', rush: { needs: [8, 11, 14], secs: [9, 9, 9], bonus: 5, unit: '장' }, app: APP, stages: () => window.ParkStages(), stage, menu: () => menu(), home: () => open(), title: '다 같이 표 뽑기', unit: '장', goal: [300, 10, 2000, 10], seconds: 30, noCode: NOCODE, codeOk: lightOk,
     room: { name: '동시에 표 뽑기', goal: [300, 10, 3000, 10], run: '우리가 만든 2번 프로그램을 시작해요. 선생님 화면에서 셋, 둘, 하나가 끝나면 허브를 흔들어요. 나온 수만큼 표가 생겨요!', lift: (me, t) => Math.max(0, 1 - (t - pop) / 500) },
     ready: ['허브를 두 손으로 꼭 잡아요.', '나온 수만큼 놀이기구 표가 생겨요. 숫자가 보이면 다시 흔들어요. 1부터 6까지만 표가 돼요.'], run: '우리가 만든 2번 프로그램을 시작하고 허브를 흔들어요!', from: '첫 숫자', zero: '허브를 조금 더 세게 흔들어 볼까요?', won: ['표를 모두 모았어요.', '놀이기구를 마음껏 타요!'],
     scene: () => park(`<g transform="translate(820 470) scale(1.15)">${tent(C.red)}</g>`) + `<g id="heap"></g><g id="roll" transform="translate(366 190)"></g><g id="hubart"></g><ellipse cx="330" cy="492" rx="46" ry="10" fill="${C.crater}"/><g id="hero">${rabbit()}</g>`,
@@ -2778,7 +2811,7 @@ window.Starlab = (function () {
   // ---------- 다 같이 범퍼카: 닿고 뒤로 가면 한 명, 반 바퀴 돌아 돌아오면 두 명 ----------
   let r = null, face = 1, boomAt = -9999;
   const cars = FitnessTogether({
-    id: 16, no: 6, app: APP, stages: () => window.ParkStages(), stage, menu: () => menu(), home: () => open(), title: '다 같이 범퍼카', unit: '명', goal: [30, 5, 400, 5], seconds: 60, noCode: NOCODE,
+    id: 16, no: 6, step: '6단계', rush: { needs: [2, 2, 2], secs: [20, 16, 12], bonus: 2, unit: '명' }, app: APP, stages: () => window.ParkStages(), stage, menu: () => menu(), home: () => open(), title: '다 같이 범퍼카', unit: '명', goal: [45, 5, 400, 5], seconds: 60, noCode: NOCODE,
     room: { name: '동시에 범퍼카', goal: [60, 5, 900, 5], run: '우리가 만든 2번 프로그램을 시작해요. 벽에 쿵 닿고 뒤로 가면 손님 한 명, 반 바퀴 돌아 돌아오면 두 명! 제자리에 놓고 또 시작해요.', lift: (me, t) => Math.max(0, 1 - (t - boomAt) / 500) },
     ready: ['벽에서 50cm쯤 떨어진 곳에 코뿔소를 내려놓아요.', '닿고 뒤로 가면 한 명, 반 바퀴 돌아서 돌아오면 두 명을 태워요. 끝나면 제자리에 놓고 또 시작해요.'], run: '우리가 만든 2번 프로그램을 시작해요!', from: '첫 출발', zero: '코가 벽에 똑바로 닿았나요?', won: ['손님을 모두 태웠어요.', '범퍼카가 가장 신났대요!'],
     scene: () => park(ROAD) + `<g transform="translate(${WALL} 472)">${wall()}</g><g id="boom">${boom()}</g><g id="crowd"></g><g id="bug"></g>`,
@@ -2867,7 +2900,7 @@ window.Starlab = (function () {
   // ---------- 다 같이 손님 찾기: 안내한 번수만큼 손님을 데려온다 ----------
   let walk = null;
   const find = FitnessTogether({
-    id: 17, no: 7, app: APP, stages: () => window.ParkStages(), stage, menu: () => menu(), home: () => open(), title: '다 같이 손님 찾기', unit: '명', goal: [40, 5, 500, 5], seconds: 120, noCode: NOCODE, codeOk: lightOk,
+    id: 17, no: 7, step: '7단계', rush: { needs: [3, 3, 3], secs: [45, 38, 32], bonus: 3, unit: '명' }, app: APP, stages: () => window.ParkStages(), stage, menu: () => menu(), home: () => open(), title: '다 같이 손님 찾기', unit: '명', goal: [60, 5, 500, 5], seconds: 120, noCode: NOCODE, codeOk: lightOk,
     room: { name: '동시에 손님 찾기', goal: [80, 5, 900, 5], run: '지도를 고르고 그 지도의 프로그램을 시작해요. 끝까지 안내하면 지도 1은 네 명, 지도 2는 다섯 명, 지도 3은 여섯 명을 찾아요!', lift: (me, t) => (walk && t - walk.last < 500 ? 1 - (t - walk.last) / 500 : 0) },
     ready: ['화살표를 위로 돌려놓고, 지도 1, 2, 3 프로그램을 허브 1, 2, 3번 칸에 넣어 두어요.', '끝까지 안내하면 지도 1은 네 명, 지도 2는 다섯 명, 지도 3은 여섯 명! 막히면 프로그램을 다시 시작해요.'], run: '지도를 고르고, 그 지도의 프로그램을 시작해요!', from: '첫 안내', zero: '화살표를 먼저 위로 맞추었나요?', won: ['길 잃은 손님을', '모두 찾았어요!'],
     scene: () => park() + `<g id="navi" transform="translate(178 300) scale(1.1)"></g><g id="board"></g><g id="walker">${rabbit()}</g><g id="found"></g>`,
@@ -2927,7 +2960,7 @@ window.Starlab = (function () {
   // ---------- 다 같이 불꽃 골: 골 하나에 불꽃 하나 ----------
   let pop = -9999; const MANY = 24, SPOT = Array.from({ length: MANY }, (_, i) => [380 + (i % 8) * 82, 74 + Math.floor(i / 8) * 84 + (i % 2) * 22]);
   const fire = FitnessTogether({
-    id: 18, no: 8, app: APP, stages: () => window.ParkStages(), stage, menu: () => menu(), home: () => open(), title: '다 같이 불꽃 골', unit: '골', goal: [30, 5, 400, 5], seconds: 60, noCode: NOCODE,
+    id: 18, no: 8, step: '8단계', rush: { needs: [1, 1, 2], secs: [12, 8, 14], bonus: 1, unit: '골' }, app: APP, stages: () => window.ParkStages(), stage, menu: () => menu(), home: () => open(), title: '다 같이 불꽃 골', unit: '골', goal: [45, 5, 400, 5], seconds: 60, noCode: NOCODE,
     room: { name: '동시에 불꽃 골', goal: [60, 5, 900, 5], run: '우리가 만든 2번 프로그램을 시작하고 허브의 왼쪽 버튼으로 공을 차요. 골이 들어가면 "골!"을 눌러요. 골마다 불꽃이 하나씩!', lift: (me, t) => Math.max(0, 1 - (t - pop) / 500) },
     ready: ['골문을 30cm 앞에 놓고, 공을 발 바로 앞에 놓아요.', '골이 들어가면 "골!"을 눌러요. 한 번 찰 때 한 골만 셀 수 있어요. 공은 친구가 가져다 놓아요.'], run: '우리가 만든 2번 프로그램을 시작하고, 허브의 왼쪽 버튼으로 공을 차요!', from: '처음 찬 때', zero: '공을 발 바로 앞에 놓아 볼까요?', won: ['달나라 놀이공원에', '불꽃이 가득해요!'],
     scene: () => SCENE(SPOT.map(([x, y], i) => `<g id="f${i}" transform="translate(${x} ${y})"></g>`).join('')) + `<ellipse cx="130" cy="492" rx="46" ry="10" fill="${C.crater}"/><g id="hero">${rabbit()}</g>`,
@@ -2955,19 +2988,238 @@ window.Starlab = (function () {
 })();
 </script>
 <script>
-/* 달나라 놀이공원: S01 "여러분은 할 수 있어요" 교재의 모형을 교재 순서대로 잇는 게임. */
+/* 2단계: 내 불빛 영화관, 회전목마 손님 주문, 꾹! 누른 만큼 회전목마. 모형: 라지 모터(A) 위에 긴 판 하나와 손님 둘, 힘 센서(B).
+   아이들이 코딩하는 것: 그림을 차례로 켜기, 양쪽으로 몇 바퀴 돌기, 힘 센서를 누른 세기만큼 소리 내고 돌기. 세 게임 모두 아이의 코드가 돌아야 움직인다. */
 (function () {
-  const S = window.Starlab, { rabbit, C } = Fitness, { park, gate, wheel } = Park, STAGES = [window.ParkStage1, window.ParkStage2, window.ParkStage3, window.ParkStage4, window.ParkStage5, window.ParkStage6, window.ParkStage7, window.ParkStage8];
-  const scene = () => park(`<g transform="translate(290 470) scale(.9)">${gate(0.5)}</g>`) + `<ellipse cx="500" cy="480" rx="52" ry="11" fill="${C.crater}"/><g id="hero">${rabbit()}</g>`, frame = (t) => S.at('hero', 500, 476 - Math.abs(Math.sin(t / 520)) * 90, 'scale(.85)');
-  function stages() {
-    S.show({ frame }); S.draw(scene()); S.hud('여러분은 할 수 있어요<br>달나라 놀이공원 이야기');
-    S.cards(STAGES.map((g, i) => ({ name: `${i + 1}단계`, sub: g.name, note: g.note(), pic: g.pic, open: g.open })), 'eight'); S.button('선생님 화면 (동시에 하기)', teachers, 'go second'); S.button('처음으로', S.home, 'link');
+  const S = window.Starlab, { C, rabbit, turtle, lights, star } = Fitness, { carousel, force, park, hub, FACE, TINT } = Park, { block, blank, button, line, at, hud, number } = S, { lit } = ParkKit, $ = (id) => document.getElementById(id);
+  const PARTS = [[0, 'motor', '라지 모터'], [1, 'force', '힘 센서']], NONE = Array(25).fill(0), BX = (t) => [...t.replace(/ /g, '')].map(Number), wrap180 = (d) => ((((d + 180) % 360) + 360) % 360) - 180, pick = (a) => a[Math.floor(Math.random() * a.length)];
+  const T = (x, y, size, s, fill = '#fff', more = '') => `<text x="${x}" y="${y}" text-anchor="middle" font-size="${size}" font-family="Jua, NanumSquareRound, sans-serif" fill="${fill}" ${more}>${s}</text>`;
+  const set = (id, s) => { const e = $(id); if (e && e.dataset.s !== s) { e.dataset.s = s; e.innerHTML = s; } };
+  const stage = { key: 'parkmini', title: '2단계<br>불빛 영화와 회전목마', backName: '단계 고르기', back: () => window.ParkStages(), backdrop: () => park(), figure: (h) => `<g transform="translate(0 76)">${carousel(h * 0.5)}</g>`, parts: [], turns: { main: 0 }, sensors: { light: () => new Motion.LightWatch(), film: () => new Motion.HoldWatch(200), grip: () => ({ v: 0, feed(list) { const d = list.find((x) => x.kind === 'force'); if (d) this.v = d.value; } }) }, model: { axes: { main: [{ port: 0, sign: 1 }] }, touch: 1, light: true } };
+  const NOCODE = '우리 코드가 회전목마를 돌려야 해요!';
+  /* 영화는 허브만 있으면 되고, 회전목마 게임은 줄을 먼저 확인한다. */
+  const ready = (go) => () => { if (S.link.virtual || (S.link.seen.has('motor0') && S.link.seen.has('force1'))) return go(); S.partCheck({ ...stage, parts: PARTS }, go); };
+  const counter = () => { let c = S.link.counters.main; if (!(c instanceof Motion.SpinWatch)) c = S.link.counters.main = new Motion.SpinWatch('motor0'); return c; };
+  const degOf = () => { const c = S.link.counters.main; return c && c.segs ? c.segs.reduce((a, b) => a + b, 0) : 0; }, held = () => Object.values(S.link.touch.down).some(Boolean);
+  const nowLight = () => { const w = S.link.sensors.light; return w && w.now && ParkKit.lightOk() ? [...w.now].map(Number) : NONE; };
+  const P = window.Program;
+  P.order = (a, b, pic, speed = 50) => [[function* (h) { if (a) yield h.turn('main', speed, 360 * a); if (b) yield h.turn('main', speed, -360 * b); if (pic) yield h.show(pic, 2); }]];
+
+  // ---------- 내 불빛 영화관 ----------
+  const BOX = [BX('11111 10001 10001 10001 11111'), BX('00000 01110 01010 01110 00000'), BX('00000 00000 00100 00000 00000')], LINE = [0, 1, 2, 3, 4].map((c) => Array.from({ length: 25 }, (_, i) => +(i % 5 === c)));
+  const FILMS = [['작아지는 상자', BOX], ['달리는 선', LINE], ['내가 만든 영화', null]], seenFilm = [0, 0, 0], same = (a, b) => a.every((v, i) => v === b[i]);
+  function cinema() {
+    const v = S.link.virtual, mine = [0, 1, 2, 3, 4].map(() => [...NONE]), sec = { n: 1 }; let shots = [], going = false, play = null, last = 0, clap = -9999, tip = '장면을 차례로 켜면<br>영화가 돼요';
+    const judge = (t) => {
+      const list = shots; shots = []; if (!list.length) return; const on = list.map((s) => s.on);
+      let k = FILMS.findIndex(([, f]) => f && f.length === on.length && (f.every((p, i) => same(p, on[i])) || (f === LINE && f.every((p, i) => same(p, on[on.length - 1 - i]))))), why = '';
+      if (k < 0) {
+        const near = [BOX, LINE].map((f) => ({ f, bad: f.findIndex((p, i) => !on[i] || !same(p, on[i])) })).filter((x) => x.bad > 0 || on.length > x.f.length).sort((a, b) => b.bad - a.bad)[0], kinds = new Set(list.map((s) => s.key)).size;
+        if (near && near.bad > 0 && !seenFilm[near.f === BOX ? 0 : 1] && kinds <= 5) why = on[near.bad] ? `${near.bad + 1}번째 장면이 달라요` : `${near.bad + 1}번째 장면이 더 있어야 해요`;
+        else if (kinds >= 3) k = 2; else why = '서로 다른 장면이<br>세 개는 있어야 해요';
+      }
+      play = { on, t, k }; clap = t; if (k >= 0) { seenFilm[k] = 1; S.beep([659, 880, 1175, 1319], 0.1); tip = `${FILMS[k][0]} 성공!<b>${seenFilm.filter(Boolean).length} / 3</b>`; } else { S.beep([392, 440]); tip = why; }
+      if (seenFilm.every(Boolean) && k >= 0) setTimeout(() => { if (S.isView(me)) { S.popup('오늘의 영화 세 편!', ['장면을 차례로 켜서 움직이는 그림을 만들었어요.'], 3); S.beep([523, 659, 784, 1047, 1319], 0.13); setTimeout(() => { if (S.isView(me)) $('pop').hidden = true; }, 2600); } }, 3200);
+    };
+    const me = {
+      frame(t) {
+        const now = nowLight(); let on = now; if (play && !lit(now) && !shots.length) on = play.on[Math.floor((t - play.t) / 380) % play.on.length]; set('screen', lights(on, 50, '#ffd23f', '#24346e'));
+        set('strip', shots.length || play ? (shots.length ? shots.map((s) => s.on) : play.on).slice(-8).map((p, i, q) => `<g transform="translate(${635 + (i - (q.length - 1) / 2) * 62} 0)"><rect x="-27" y="-27" width="54" height="54" rx="7" fill="#172352" stroke="#fff" stroke-width="3"/>${lights(p, 9)}</g>`).join('') : '');
+        for (let i = 0; i < 3; i++) at('seat' + i, 505 + i * 130, 534 - Math.abs(Math.sin(t / 240 + i)) * (t - clap < 3600 ? 16 : 3), 'scale(.38)'); set('list', FILMS.map(([n, f], i) => `<g transform="translate(176 ${258 + i * 92})"><rect x="-150" y="-38" width="300" height="76" rx="16" fill="${seenFilm[i] ? '#0f8a7f' : '#26377c'}" stroke="#fff" stroke-width="3"/>${(f || [FACE]).slice(0, f ? 3 : 1).map((p, j) => `<g transform="translate(${-118 + j * 38} 0)">${f ? lights(f === LINE ? LINE[j * 2] : p, 6.4) : T(0, 11, 34, '?', C.yellow)}</g>`).join('')}${T(f ? 68 : 20, 9, 23, (seenFilm[i] ? '✓ ' : '') + n)}</g>`).join(''));
+        if (shots.length && ((v ? !S.link.hub.running : S.link.code.running === false) || t - last > 3600)) judge(t); if (me.say !== tip) hud(me.say = tip);
+      },
+      film(f, t) { if (!going || !ParkKit.lightOk()) return; shots.push(f); last = t; play = null; tip = `장면 ${shots.length}`; S.tone(520 + shots.length * 60, { sec: 0.12, vol: 0.1 }); },
+      program(running) { if (running) { shots = []; play = null; } },
+    };
+    S.show(me); S.draw(`<rect width="1000" height="540" fill="#101a42"/><path d="M0 470 H1000 V540 H0Z" fill="#26377c"/><rect x="455" y="36" width="360" height="330" rx="18" fill="#0b1230" stroke="${C.yellow}" stroke-width="8"/><path d="M400 0 H455 V400 Q420 380 400 400Z M870 0 H815 V400 Q850 380 870 400Z" fill="${C.red}" stroke="${C.ink}" stroke-width="5"/><g id="screen" transform="translate(635 201)"></g><g id="strip" transform="translate(0 412)"></g><g id="list"></g><g id="seat0">${rabbit()}</g><g id="seat1">${turtle()}</g><g id="seat2">${rabbit()}</g>`);
+    if (v) {
+      going = true; const eds = mine.map((p, i) => ParkKit.editor(p, `${i + 1}번째 장면`)), fill = (f) => { mine.forEach((p, i) => { for (let j = 0; j < 25; j++) p[j] = f[i] ? f[i][j] : 0; }); eds.forEach((e) => e.put()); };
+      S.code([block('hat', '프로그램이 시작될 때'), block('light', '[장면] 을(를)', number(sec, 'n', 1, 3), '초동안 켜기'), blank()]); S.side(...eds).classList.add('row', 'wide');
+      button('시작', () => { const f = mine.filter((p) => lit(p)); if (f.length) S.link.hub.program(...P.slides(f, sec.n)); else { tip = '네모를 눌러<br>장면을 그려요'; } }); button('상자 세 장 넣기', () => fill(BOX), 'go second'); button('선 다섯 장 넣기', () => fill(LINE), 'go second'); line('빈 장면은 건너뛰어요. 진짜 허브에서는 스파이크 앱에서 우리가 그려요.', 'small');
+    } else { line('영화 세 편을 만들어요. 작아지는 상자, 달리는 선, 그리고 내가 만든 영화!'); button('준비됐어요', () => { S.clear(); going = true; line('허브에서 우리가 만든 영화 프로그램을 시작해요. 끝까지 켜지면 달나라 영화관에서 이어서 보여 줘요.'); line('서로 다른 장면이 세 개보다 많으면 내가 만든 영화가 돼요.', 'small'); button('그만하기', menu, 'link'); }); }
+    button('그만하기', () => { if (v) S.link.hub.stop(); menu(); }, 'link');
   }
+
+  // ---------- 회전목마 손님 주문 ----------
+  const ORDERS = [['토끼', 2, 2, 0], ['거북이', 3, 1, 0], ['별 손님', 1, 4, 1]], served = [0, 0, 0];
+  function orders() {
+    const v = S.link.virtual, c = counter(), give = { a: 1, b: 1 }; let pic = false, going = false, drew = false, hold = 0, tip = '누구의 주문을<br>먼저 들어줄까요?'; c.reset();
+    const mark = (d) => (Math.round(Math.abs(d) / 36) / 10).toFixed(1).replace('.0', '');
+    const judge = (t) => {
+      const seg = c.segs.filter((d) => Math.abs(d) > 40), [a = 0, b = 0] = seg, near = (d, n) => Math.abs(d / 360 - n) <= 0.25, fit = (o) => seg.length === 2 && near(a, o[1]) && near(-b, o[2]), k = ORDERS.findIndex((o, i) => !served[i] && fit(o) && (!o[3] || drew)), miss = ORDERS.findIndex((o, i) => !served[i] && fit(o)); hold = t + 2600;
+      if (k >= 0) { served[k] = 1; me.joy = t; S.beep([659, 880, 1175], 0.09); tip = `${ORDERS[k][0]} 주문 성공!<b>${served.filter(Boolean).length} / 3</b>`; if (served.every(Boolean)) setTimeout(() => { if (!S.isView(me)) return; if (v) S.link.hub.stop(); S.popup('주문을 모두 들어줬어요!', ['손님 셋이 모두 기분 좋게 탔어요.'], 3); S.beep([523, 659, 784, 1047, 1319], 0.13); S.clear(); button('다음 모둠', () => { served.fill(0); orders(); }); button('다른 것 하기', menu, 'go second'); }, 1900); }
+      else { S.beep([392, 440]); tip = miss >= 0 ? '바퀴 수는 맞아요!<br>끝에 그림도 켜 주세요' : seg.length === 1 ? `${a > 0 ? '↻' : '↺'} ${mark(a)}바퀴만 돌았어요` : seg.length > 2 ? '도는 쪽은<br>한 번만 바꿔요' : `${a > 0 ? '↻' : '↺'} ${mark(a)}바퀴, ${b > 0 ? '↻' : '↺'} ${mark(b)}바퀴<br>이런 주문은 없어요`; }
+      c.reset(); drew = false; me.stopAt = null;
+    };
+    const me = {
+      joy: -9999,
+      frame(t) {
+        set('ride', carousel(degOf() / 360)); set('orders', ORDERS.map(([n, a, b, p], i) => `<g transform="translate(${188 + i * 312} 212)"><rect x="-146" y="-62" width="292" height="124" rx="20" fill="${served[i] ? '#0f8a7f' : '#fff'}" stroke="${TINT[i + 1]}" stroke-width="7"/>${T(0, -26, 25, (served[i] ? '✓ ' : '') + n, served[i] ? '#fff' : C.ink)}${T(p ? -38 : 0, 30, 46, `↻${a}  ↺${b}`, served[i] ? '#fff' : '#1f6fd6')}${p ? `<g transform="translate(104 14)">${lights(FACE, 9.5, '#f7892b', served[i] ? '#0b6b63' : '#e4e9f2')}</g>` : ''}</g>`).join('')); at('ride', 560, 520 - Math.max(0, 1 - (t - me.joy) / 900) * 12, 'scale(.98)');
+        if (going && c.segs.length && t - c.lastMove > 500 && t > hold) { const end = (v ? !S.link.hub.running : S.link.code.running === false); if (end || t - c.lastMove > 2600) judge(t); }
+        if (me.say !== tip && !(c.segs.length && Math.abs(degOf()) > 20)) hud(me.say = tip); else if (c.segs.length) { const d = c.segs[c.segs.length - 1], s = `${d > 0 ? '↻' : '↺'}<b>${mark(d)}바퀴</b>`; if (me.say !== s && Math.abs(d) > 20 && t > hold) hud(me.say = s); }
+      },
+      light(l, t) { if (going && ParkKit.lightOk() && c.segs.length && t - (c.lastMove || 0) < 3000) drew = true; },
+      program(running, t) { if (running) { c.reset(); drew = false; hold = 0; } },
+      nocode() { if (going) { hud(NOCODE); me.say = ''; } },
+    };
+    S.show(me); S.draw(park() + '<g id="orders"></g><g id="ride"></g>');
+    if (v) { going = true; S.code([block('hat', '프로그램이 시작될 때'), block('motor', 'A 모터 ↻ 방향으로', number(give, 'a', 1, 5), '회전 만큼 작동하기'), block('motor', 'A 모터 ↺ 방향으로', number(give, 'b', 1, 5), '회전 만큼 작동하기'), blank()]); button('시작', () => S.link.hub.program(...P.order(give.a, give.b, pic ? FACE : null))); const b = button('끝에 그림 블록 붙이기', () => { pic = !pic; b.textContent = pic ? '그림 블록 떼기' : '끝에 그림 블록 붙이기'; }, 'go second'); }
+    else { line('주문서는 처음부터 다 보여요. 스파이크 앱에서 숫자를 정하고, 허브에서 그 프로그램을 시작하면 누구의 주문인지 알아서 찾아요.'); button('준비됐어요', () => { S.clear(); c.reset(); going = true; line('허브에서 우리가 만든 주문 프로그램을 시작해요.'); line('다른 주문은 숫자를 고쳐서 다시 해요. 들어준 주문은 그대로 남아 있어요.', 'small'); button('그만하기', menu, 'link'); }); }
+    button('그만하기', () => { if (v) S.link.hub.stop(); menu(); }, 'link');
+  }
+
+  // ---------- 꾹! 누른 만큼 회전목마: 세게 누를수록 높은 소리가 나고 많이 돈다 ----------
+  const CX = 645, CY = 282, R = 128, GUEST = [turtle, () => `<g transform="translate(0 -92)">${star(78)}<circle cx="-20" cy="-4" r="7" fill="${C.ink}"/><circle cx="20" cy="-4" r="7" fill="${C.ink}"/><path d="M-16 18 Q0 34 16 18" fill="none" stroke="${C.ink}" stroke-width="6" stroke-linecap="round"/></g>`, () => `<g transform="translate(0 -88) scale(.82)">${hub(FACE)}</g>`];
+  const arc = (a, b, r0, r1) => { const q = (d, r) => { const x = (d - 90) * Math.PI / 180; return `${(r * Math.cos(x)).toFixed(1)} ${(r * Math.sin(x)).toFixed(1)}`; }, big = b - a > 180 ? 1 : 0; return `M${q(a, r0)} L${q(a, r1)} A${r1} ${r1} 0 ${big} 1 ${q(b, r1)} L${q(b, r0)} A${r0} ${r0} 0 ${big} 0 ${q(a, r0)}Z`; };
+  const EXACT = 8, OVER = 30, gripOf = () => (S.link.sensors.grip ? S.link.sensors.grip.v : 0), signed = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
+  /* 딱 맞으면 100점. 모자라면 모자란 각도만큼 빼고, 조금(30도까지) 지나치면 그만큼 더한다. 더 멀리 지나치면 지나친 만큼 뺀다. */
+  const scoreOf = (err) => { const a = Math.round(Math.abs(err)); return a <= EXACT ? 100 : err < 0 || a > OVER ? -a : a; };
+  const noteHz = (n) => 440 * 2 ** ((n - 69) / 12);
+  /* 정답 코드(연습용): 누르면 1초 동안 누른 세기를 소리로 들려주고, 그 세기에 몇을 곱한 각도만큼 돈다. */
+  P.forceTurn = (times) => [[], { *touch(h) { for (let i = 0; i < 10; i++) { S.tone(noteHz(h.push + 40), { sec: 0.11, vol: 0.1, type: 'square' }); yield h.wait(0.1); } yield h.turn('main', 50, h.push * times()); } }];
+
+  /* 한 사람이 손님을 태우는 판. live()가 참일 때만 센다. */
+  function ride(live, scored, gold = () => false) {
+    const u = { score: 0, n: 0, g: null, mark: 0, pressed: false, moved: false, hand: false, text: '', good: 0, until: 0, last: null, k: 0, at: -9999 };
+    const guest = () => { const few = u.n < 3, old = u.g ? u.g.add : 0; let add; do add = few ? pick([90, 180, 270]) : 60 + 15 * Math.floor(Math.random() * 19); while (add === old); u.mark = degOf(); u.pressed = false; u.moved = false; u.hand = false; u.g = { add, art: Math.floor(Math.random() * 3) }; };
+    u.reset = () => { counter().reset(); u.g = null; u.k = 0; guest(); };
+    u.step = (t) => {
+      const c = counter(), d = degOf(); if (!live()) return; if (!u.g) guest(); if (held()) { u.pressed = true; if (u.text && t > u.until - 900) u.text = ''; } const k = Math.floor(d / 30); if (k !== u.k) { u.k = k; S.tone(740, { sec: 0.04, vol: 0.05, type: 'square' }); }
+      if (!u.moved) { if (Math.abs(d - u.mark) < 12) return; u.moved = true; u.at = t; u.text = ''; }
+      if (t - c.lastMove < 620) return; const far = d - u.mark, err = far - u.g.add; u.until = t + 1900;
+      if (!u.pressed || u.hand || !S.codeOk()) { u.text = u.hand || !S.codeOk() ? '우리 코드로 돌려요!' : '힘 센서를 눌러요!'; u.good = 0; S.tone(170, { sec: 0.25, vol: 0.14 }); return guest(); }
+      const two = gold(), n = scoreOf(err) * (two && scoreOf(err) > 0 ? 2 : 1), a = Math.round(Math.abs(err)); u.score += n; u.n++; u.good = n > 0 ? 1 : 0; u.last = { a: u.mark, b: d, n }; u.text = a <= EXACT ? `딱! +${n}점` : `${a}도 ${err < 0 ? '모자라요' : '지나쳤어요'} ${signed(n)}`;
+      if (a <= EXACT) S.beep([784, 988, 1319], 0.09); else if (n > 0) S.beep([587, 740], 0.09); else S.tone(190, { sec: 0.3, vol: 0.15, to: 110 }); guest(); scored(n, t);
+    };
+    u.busy = (t) => u.moved || held() || t - (counter().lastMove || -9999) < 620;
+    u.draw = (t) => {
+      const d = degOf(), g = u.g, pt = (x, r) => [r * Math.sin(x * Math.PI / 180), -r * Math.cos(x * Math.PI / 180)], [rx, ry] = pt(d, R), [ox, oy] = pt(d + 180, R), f = gripOf();
+      set('arm', `<g transform="rotate(${(d % 360).toFixed(1)})"><rect x="-17" y="${-R - 16}" width="34" height="${2 * R + 32}" rx="6" fill="#7a3b2e" stroke="${C.ink}" stroke-width="5"/></g><circle r="25" fill="#fff" stroke="${C.ink}" stroke-width="5"/><circle r="11" fill="${C.azure}"/><circle cx="${ox.toFixed(1)}" cy="${oy.toFixed(1)}" r="19" fill="#dfe8ff" stroke="${C.ink}" stroke-width="4"/><g transform="translate(${rx.toFixed(1)} ${(ry + 38).toFixed(1)}) scale(.46)">${rabbit()}</g>`);
+      if (g) { const w = u.mark + g.add, [gx, gy] = pt(w, R + 74); set('zone', `<path d="${arc(w + EXACT, w + OVER, 40, R + 32)}" fill="${C.leaf}" opacity=".6"/><path d="${arc(w - EXACT, w + EXACT, 40, R + 32)}" fill="${C.yellow}"/>`); set('guest', `<g transform="translate(${gx.toFixed(1)} ${(gy + 34 - Math.abs(Math.sin(t / 260)) * 12).toFixed(1)}) scale(.4)">${GUEST[g.art]()}</g>`); }
+      const lab = u.text && t < u.until ? u.text : ''; set('call', lab ? `<rect x="${-lab.length * 11 - 26}" y="-36" width="${lab.length * 22 + 52}" height="70" rx="20" fill="${u.good ? '#0f8a7f' : '#a8332c'}" stroke="#fff" stroke-width="4"/>${T(0, 11, 32, lab)}` : '');
+      set('press', force(held())); set('gauge', `<rect x="-24" y="-190" width="48" height="190" rx="14" fill="#101a42" stroke="#fff" stroke-width="4"/><rect x="-18" y="${(-6 - 1.78 * f).toFixed(0)}" width="36" height="${(1.78 * f).toFixed(0)}" rx="8" fill="${f > 66 ? C.red : f > 33 ? C.orange : C.leaf}"/>${T(0, 36, 30, `세기 ${f}`)}`);
+    };
+    return u;
+  }
+  const rideScene = () => park() + `<rect width="1000" height="540" fill="#172352" opacity=".35"/><g transform="translate(${CX} ${CY})"><circle r="${R + 34}" fill="#2c3f8a" stroke="${C.ink}" stroke-width="6"/><circle r="${R + 34}" fill="none" stroke="#fff" stroke-width="3" stroke-dasharray="4 ${((2 * Math.PI * (R + 34)) / 8 - 4).toFixed(1)}" opacity=".7"/><g id="zone"></g><g id="arm"></g><g id="guest"></g><g id="call"></g></g><g id="press" transform="translate(150 452) scale(1.15)"></g><g id="gauge" transform="translate(310 452)"></g>`;
+  const night = () => park() + '<rect width="1000" height="540" fill="#172352" opacity=".55"/>';
+  /* 점수판: list = [{ no, p(점수), on(지금 들어와 있는지) }]. 점수가 같으면 등수도 같다. */
+  function board(list, end, y0 = 150) {
+    const a = [...list].sort((x, y) => y.p - x.p || x.no - y.no), cols = a.length > 16 ? 3 : a.length > 6 ? 2 : 1, rows = Math.ceil(a.length / cols), h = Math.min(62, 370 / Math.max(1, rows)), w = cols === 1 ? 560 : 920 / cols - 16, x0 = cols === 1 ? 220 : 40;
+    return a.map((k, i) => { const rank = a.findIndex((z) => z.p === k.p) + 1, top = end && rank === 1, x = x0 + Math.floor(i / rows) * (w + 16), y = y0 + (i % rows) * h, s = Math.min(30, h * 0.52); return `<g transform="translate(${x} ${y.toFixed(0)})" opacity="${k.on === false ? 0.5 : 1}"><rect width="${w.toFixed(0)}" height="${(h - 7).toFixed(0)}" rx="12" fill="${top ? '#b9860b' : '#26377c'}" stroke="${k.now ? C.yellow : '#fff'}" stroke-width="${k.now ? 5 : 2}"/>${top ? `<g transform="translate(${w - s * 5.2} ${h / 2 - 3})">${star(s * 0.62)}</g>` : ''}<text x="18" y="${(h / 2 + s * 0.24).toFixed(0)}" font-size="${s.toFixed(0)}" font-family="Jua, NanumSquareRound, sans-serif" fill="#fff">${end ? `${rank}등  ` : ''}${k.no}번</text><text x="${(w - 18).toFixed(0)}" y="${(h / 2 + s * 0.24).toFixed(0)}" text-anchor="end" font-size="${s.toFixed(0)}" font-family="Jua, NanumSquareRound, sans-serif" fill="#fff">${k.p === null ? '-' : `${k.p < 0 ? '−' : ''}${Math.abs(k.p)}점`}</text></g>`; }).join('');
+  }
+  const times = { n: 4 }, RULE = '딱 맞으면 100점. 모자라면 그 각도만큼 빼고, 초록 자리까지 조금 지나치면 그만큼 더해요. 마지막 15초는 더하는 점수가 두 배!';
+  /* 연습용 힘 센서: 세기를 정하고 꾹 누른다. */
+  function pusher(alive) {
+    const pw = { n: 40 }, hub1 = S.link.hub, i = document.createElement('input'), o = document.createElement('output'), l = document.createElement('label'); hub1.push = pw.n;
+    Object.assign(i, { type: 'range', min: 5, max: 100, step: 1, value: pw.n }); i.setAttribute('aria-label', '누르는 세기'); i.style.cssText = 'flex:1;min-width:120px;height:40px'; o.textContent = pw.n; o.style.cssText = 'min-width:44px;font-size:24px;text-align:right';
+    i.oninput = () => { hub1.push = pw.n = +i.value; o.textContent = i.value; }; l.style.cssText = 'display:flex;align-items:center;gap:10px;width:min(420px,88vw);margin:0 auto'; l.append('누르는 세기', i, o);
+    return [l, FitnessKey('힘 센서<br>꾹 누르기', (d) => { if (alive()) hub1.setTouch(d); })];
+  }
+  const inside = (b) => { b.style.marginLeft = '24px'; return b; };
+  const codeBlocks = () => S.code([block('hat', 'B 이(가) 누름 일 때'), block('wait', '10 번 반복하기'), inside(block('sound', '비프음 B 압력 + 40 을(를) 0.1 초간 재생하기')), block('motor', 'A 모터 ↻ 방향으로 B 압력 ×', number(times, 'n', 1, 6), '도 만큼 작동하기')]);
+  const start1 = () => S.link.hub.program(...P.forceTurn(() => times.n));
+
+  // ---------- 한 대로 차례차례 겨루기 ----------
+  const duelSet = S.load('park/duel', { kids: 2, secs: 60 }); if (!S.TIMES.includes(duelSet.secs) || !duelSet.secs) duelSet.secs = 60;
+  let marks = [];
+  function duel() {
+    if (S.link.virtual) S.link.hub.stop(); marks = []; S.show({ frame(t) { set('ride', carousel(t / 2600)); } }); S.draw(park() + '<g id="ride" transform="translate(560 474) scale(1.4)"></g>'); hud('꾹! 누른 만큼<br>누가 잘 세울까요?');
+    const save = () => S.save('park/duel', duelSet); S.side('겨룰 사람', number(duelSet, 'kids', 1, 12, 1, save)); S.side('한 사람 시간', S.timePick(duelSet, 'secs', () => { if (!duelSet.secs) duelSet.secs = 300; save(); })); line(RULE); button('1번부터 시작!', turnOf); button('그만하기', menu, 'link');
+  }
+  function turnOf() {
+    const v = S.link.virtual, no = marks.length + 1; let began = null, going = false, over = false, said = ''; const c = counter();
+    const rush = window.ParkRush(), u = ride(() => going && !over, (n, t) => { if (began === null) began = t; }, () => rush.gold);
+    const put = (s) => { if (s !== said) hud(said = s); };
+    const finish = () => { over = true; if (v) S.link.hub.stop(); marks.push(u.score); S.beep([784, 659, 523], 0.16); table(); };
+    const me = {
+      frame(t) {
+        u.step(t); u.draw(t); if (going && began === null && (u.moved || held())) began = t; const left = began === null ? duelSet.secs : Math.max(0, Math.ceil(duelSet.secs - (t - began) / 1000));
+        if (going && began !== null && !left && (!u.busy(t) || t - began > duelSet.secs * 1000 + 5000)) return finish();
+        rush.frame(t, going && began !== null, left, duelSet.secs); put(`${no}번 차례 (${left}초)<b>${u.score < 0 ? '−' : ''}${Math.abs(u.score)}점</b>`);
+      },
+      nocode() { if (going) u.hand = true; },
+    };
+    const go = () => { u.reset(); S.link.touch.reset(); going = true; };
+    S.show(me); S.draw(rideScene()); rush.mount(); u.reset();
+    if (v) { const code = codeBlocks(), b = button('시작', () => { b.remove(); code.remove(); rule.remove(); start1(); go(); const k = pusher(() => going && !over); S.side(k[0]); S.side(k[1]); line('세기를 정하고 단추를 1초 넘게 꾹 눌러요. 소리가 높을수록 많이 돌아요.', 'small'); quit(); window.scrollTo(0, 0); }), rule = line(RULE, 'small'); }
+    else { line('회전목마를 책상에 놓고 힘 센서를 손에 들어요. 우리가 만든 3번 프로그램을 시작해요.'); line(RULE, 'small'); button('준비됐어요', () => { S.clear(); go(); line('누르는 동안 소리를 잘 들어요. 소리가 높을수록 많이 돌아요!'); quit(); }); }
+    function quit() { button('그만하기', () => { over = true; if (v) S.link.hub.stop(); menu(); }, 'link'); } if (!v) quit();
+  }
+  function table() {
+    const end = marks.length >= duelSet.kids, list = Array.from({ length: duelSet.kids }, (_, i) => ({ no: i + 1, p: i < marks.length ? marks[i] : null, now: i === marks.length }));
+    S.show({ frame() {} }); S.draw(night() + `<g>${board(end ? list : list.map((k) => ({ ...k, p: k.p === null ? null : k.p })), end)}</g>`); if (end) { const best = Math.max(...marks), w = list.filter((k) => k.p === best).map((k) => `${k.no}번`); hud(`오늘의 회전목마 운전사<b>${w.join(', ')}</b>`); S.beep([523, 659, 784, 1047, 1319], 0.13); } else hud(`${marks.length}번 점수<b>${marks[marks.length - 1]}점</b>`.replace('-', '−'));
+    if (!end) button(`${marks.length + 1}번 차례`, turnOf); else button('한 번 더 겨루기', duel); button('다른 것 하기', menu, 'go second');
+  }
+
+  // ---------- 저마다 자기 기기로 동시에 겨루기 ----------
+  const RM = window.StarlabRoom, ROOM = 20, NAME = '동시에 겨루기';
+  function teach() {
+    const room = RM.enter(() => new RM.Teacher(ROOM, 9999)), slow = S.now() + 9000; let count = null, shown = '', up = room.up; room.goal = 9999; if (!room.limit && !room.total) room.limit = 60;
+    const draw = () => S.draw(night() + `<g id="board"></g><text id="big" x="500" y="330" text-anchor="middle" font-size="190" fill="#fff" stroke="${C.ink}" stroke-width="9" paint-order="stroke" font-family="inherit"></text>`);
+    const played = () => Object.values(room.kids).some((k) => k.n), finish = () => { count = null; room.up = true; room.set('stop'); up = true; S.beep([523, 659, 784, 1047, 1319], 0.13); panel(); };
+    const panel = () => {
+      S.clear(); if (room.state === 'play' || room.state === 'count') button('멈추고 점수 보기', () => { $('big').textContent = ''; finish(); }, 'go second');
+      else { button(played() ? '한 번 더 겨루기' : '다 같이 시작!', () => { if (played()) room.again(); S.beep([523, 523, 523]); count = S.now(); room.set('count'); up = false; panel(); }); RM.timeSide(room); line(`아이들은 여러분은 할 수 있어요 2단계, "${NAME}"를 누르고 방 번호를 넣어요.`, 'small'); }
+      button('선생님 화면 닫기', () => window.ParkStages(), 'link');
+    };
+    const me = { frame(t) {
+      if (count !== null) { const c = 3 - Math.floor((t - count) / 1000), s = c > 0 ? String(c) : ''; if ($('big').textContent !== s) $('big').textContent = s; if (c <= 0) { count = null; S.beep([1047], 0.3); room.set('play'); panel(); } } else RM.lastFive(room);
+      if (room.up && !up) { up = true; S.beep([523, 659, 784, 1047, 1319], 0.13); panel(); }
+      const end = room.state === 'stop' && played(), list = Object.values(room.kids).map((k) => ({ no: k.seat, p: k.p || 0, on: Date.now() - k.at < 9000 })); set('board', board(list, end));
+      const best = Math.max(...list.map((k) => k.p)), s = !room.ok ? (t > slow ? '인터넷 연결을 확인해 주세요' : '방을 만드는 중') : end ? `오늘의 회전목마 운전사<b>${list.filter((k) => k.p === best).map((k) => `${k.no}번`).slice(0, 4).join(', ')}</b>` : room.state === 'play' ? RM.clockText(room, '점') : `${room.here}명 들어왔어요`; if (s !== shown) hud(shown = s);
+    } };
+    RM.sign(room); S.show(me); draw(); panel(); RM.stay(me);
+  }
+  function join() { S.show({ frame(t) { set('ride', carousel(t / 2600)); } }); S.draw(park() + '<g id="ride" transform="translate(560 474) scale(1.4)"></g>'); hud('선생님 화면의<br>방 번호를 넣어요'); RM.joinForm(roomRun, menu); }
+  function roomRun(room) {
+    const v = S.link.virtual, slow = S.now() + 9000; let state = '', shown = '', round = room.round, late = 0, full = 0; const rush = window.ParkRush(); counter();
+    const open = () => state === 'play' || (state === 'stop' && u.moved && S.now() < late), u = ride(open, (n) => { room.p = u.score; room.add(); }, () => rush.gold); u.score = room.p || 0; u.n = room.n;
+    const me = {
+      frame(t) {
+        const now = RM.stateOf(room, ROOM); if (round !== room.round) { round = room.round; u.score = 0; u.n = 0; u.text = ''; u.reset(); }
+        if (now !== state) { if (now === 'play' && state !== 'play') { S.beep([1047], 0.3); S.link.touch.reset(); u.reset(); } if (now === 'stop' && state === 'play') { late = t + 5000; S.beep([784, 659, 523], 0.16); } state = now; }
+        full = now === 'play' ? Math.max(full, room.now.l || 0) : 0; rush.frame(t, now === 'play', room.now.l === undefined ? null : room.now.l, full); u.step(t); u.draw(t); const p = `<b>${u.score < 0 ? '−' : ''}${Math.abs(u.score)}점</b>`, s = now === 'other' ? RM.otherText(room) : now === 'lost' ? (t > slow ? '방을 찾지 못했어요.<br>번호를 확인해요' : `${room.room} 방에 들어가는 중`) : now === 'count' ? '준비!' : now === 'play' ? `${room.seat}번 (${S.secText(room.now.l || 0) === '무제한' ? '시간 제한 없음' : S.secText(room.now.l)})${p}` : now === 'stop' ? `시간이 다 됐어요!${p}` : '들어왔어요!<br>선생님이 시작하면 눌러요'; if (s !== shown) hud(shown = s);
+      },
+      nocode() { if (state === 'play') u.hand = true; },
+    };
+    S.show(me); S.draw(rideScene()); rush.mount(); u.reset(); if (v) { start1(); const k = pusher(() => S.isView(me)); S.side(k[0]); S.side(k[1]); } else line('우리가 만든 3번 프로그램을 시작해 둬요. 선생님 화면에서 셋, 둘, 하나가 끝나면 힘 센서를 꾹!');
+    line(`${room.room} 방, 내 번호 ${room.seat}번. ${RULE}`, 'small'); button('방에서 나가기', () => { if (v) S.link.hub.stop(); menu(); }, 'link'); RM.stay(me);
+  }
+
+  function menu() {
+    FitnessMenu(stage, park() + '<g id="ride" transform="translate(500 474) scale(1.5)"></g>', (t) => set('ride', carousel(t / 2600)), [
+      { name: '내 불빛 영화관', sub: '장면을 차례로 켜요', note: '1번 프로그램', open: cinema, pic: `<rect x="-62" y="-54" width="124" height="108" rx="10" fill="#0b1230" stroke="${C.yellow}" stroke-width="5"/>${lights(BOX[0], 18)}` },
+      { name: '회전목마 손님 주문', sub: '이쪽으로, 저쪽으로!', note: '2번 프로그램', open: ready(orders), pic: `<g transform="translate(0 52) scale(.62)">${carousel(0.06)}</g>` },
+      { name: '꾹! 누른 만큼', sub: '1분 동안 겨루기', note: '3번 프로그램', open: ready(duel), pic: `<circle r="54" fill="#2c3f8a" stroke="${C.ink}" stroke-width="4"/><path d="${arc(44, 76, 10, 52)}" fill="${C.yellow}"/><g transform="rotate(60)"><rect x="-7" y="-46" width="14" height="92" rx="3" fill="#7a3b2e" stroke="${C.ink}" stroke-width="3"/></g>` },
+      { name: NAME, sub: '저마다 자기 기기로', note: '방 번호를 넣어요', open: ready(join), pic: `<g transform="translate(0 4)">${force(true)}</g>` },
+    ]);
+  }
+  stage.menu = menu;
+  window.ParkMini = { scoreOf, teacher: teach, together: NAME, open: () => S.prepare(stage, menu), pic: `<g transform="translate(-8 54) scale(.6)">${carousel(0.05)}</g>` };
+})();
+</script>
+<script>
+/* 달나라 놀이공원: S01 "여러분은 할 수 있어요" 여덟 단계. 한 단계(80분 한 차시)에 모형 하나를 만들고 게임까지 마친다. */
+(function () {
+  const S = window.Starlab, { rabbit, C } = Fitness, { park, gate, wheel, hub, FACE } = Park, { ParkStage1: old1, ParkStage2: old2, ParkStage3: hop, ParkStage4: door, ParkStage5: s5, ParkStage6: s6, ParkStage7: s7, ParkStage8: s8 } = window;
+  const scene = () => park(`<g transform="translate(290 470) scale(.9)">${gate(0.5)}</g>`) + `<ellipse cx="500" cy="480" rx="52" ry="11" fill="${C.crater}"/><g id="hero">${rabbit()}</g>`, frame = (t) => S.at('hero', 500, 476 - Math.abs(Math.sin(t / 520)) * 90, 'scale(.85)');
+  const LESSONS = [
+    { name: '허브와 다섯 친구', note: () => '만지고, 연주하고, 맞혀요', open: () => ParkLab.start(), pic: `<g transform="scale(.52)">${hub(FACE)}</g>`, rooms: [[() => ParkLab.together, () => ParkLab.teacher()]] },
+    { name: '불빛 영화와 회전목마', note: () => '꾹! 누른 만큼 겨루기', open: () => ParkMini.open(), pic: ParkMini.pic, rooms: [[() => ParkMini.together, () => ParkMini.teacher()]] },
+    ...[hop, door, s5, s6, s7, s8].map((g) => ({ ...g, rooms: [[() => g.together, g.teacher]] })),
+  ];
+  const MORE = [old1, old2], moreCard = (open) => ({ name: '더 해 보기', sub: '불빛 암호와 큰 회전목마', note: '시간이 남으면', open, pic: `<g transform="translate(0 54) scale(.4)">${gate(0.5)}</g>` });
+  function stages() {
+    S.show({ frame }); S.draw(scene()); S.hud('여러분은 할 수 있어요<br>몇 단계를 할까요?');
+    S.cards([...LESSONS.map((g, i) => ({ name: `${i + 1}단계`, sub: g.name, note: g.note(), pic: g.pic, open: g.open })), moreCard(more)], 'eight'); S.button('선생님 화면 (동시에 하기)', teachers, 'go second'); S.button('처음으로', S.home, 'link');
+  }
+  function more() { S.show({ frame }); S.draw(scene()); S.hud('더 해 보기<br>무엇을 할까요?'); S.cards(MORE.map((g) => ({ name: g.name, sub: g.sub, note: g.note(), pic: g.pic, open: g.open }))); S.button('단계 고르기', stages, 'link'); }
   function teachers() {
     S.show({ frame }); S.draw(scene()); S.hud('선생님 화면<br>몇 단계를 함께 할까요?');
-    S.cards(STAGES.map((g, i) => ({ name: `${i + 1}단계`, sub: g.together, note: '방 번호가 나와요', pic: g.pic, open: g.teacher })).concat({ name: '1단계 1차시', sub: ParkLab.together, note: '방 번호가 나와요', pic: ParkLab.items()[2].pic, open: ParkLab.teacher }), 'eight'); S.button('단계 고르기', stages, 'link');
+    S.cards(LESSONS.flatMap((g, i) => g.rooms.map(([name, open, pic]) => ({ name: `${i + 1}단계`, sub: name(), note: '방 번호가 나와요', pic: pic || g.pic, open }))).concat(MORE.map((g) => ({ name: '더 해 보기', sub: g.together, note: '방 번호가 나와요', pic: g.pic, open: g.teacher }))), 'eight'); S.button('단계 고르기', stages, 'link');
   }
-  window.ParkStages = stages;
+  window.ParkStages = stages; window.ParkMore = more;
   S.games.unshift({ id: 'park', name: '여러분은 할 수 있어요', sub: '달나라 놀이공원 이야기', note: '여덟 단계 게임', pic: `<g transform="translate(0 -6) scale(.6)">${wheel()}</g>`, open: stages });
 })();
 </script>
