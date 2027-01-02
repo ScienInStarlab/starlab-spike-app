@@ -2087,7 +2087,7 @@ window.ParkRush = function (cfg = {}) {
     color: (c) => `<g ${ln()}><rect x="-42" y="-42" width="84" height="84" rx="14" fill="#fff"/><circle r="30" fill="#3a4157"/><circle r="18" fill="${c || '#dfe8ff'}"/></g>`,
   };
   const KIND = { large: ['라지 모터', '#1f6fd6'], medium: ['미디엄 모터', '#3f8fe8'], force: ['포스 센서', '#a86f00'], distance: ['거리 센서', '#0f8a7f'], color: ['컬러 센서', '#6c4bd8'] };
-  const HUE = { red: ['빨강', '#e8453c'], yellow: ['노랑', '#ffd23f'], green: ['초록', '#3bb54a'], blue: ['파랑', '#3f8fe8'] };
+  const HUE = { red: ['빨강', '#e8453c'], yellow: ['노랑', '#ffd23f'], green: ['초록', '#3bb54a'], blue: ['파랑', '#3f8fe8'], sky: ['하늘색', '#94e4fb'], magenta: ['자홍', '#d62fa3'], white: ['하양', '#ffffff'], black: ['검정', '#000000'] };
   Object.assign(P, { PART: ART, KIND, HUE });
 })(typeof window === 'undefined' ? module.exports : window);
 </script>
@@ -2096,7 +2096,7 @@ window.ParkRush = function (cfg = {}) {
    어느 자리에 꽂아도 부품의 종류로 알아본다. 코드 없이 손으로 하는 게임이라 프로그램이 돌지 않아도 된다. */
 (function () {
   const S = window.Starlab, { C, star, rabbit, lights, moonland } = Fitness, { park, PART, KIND, HUE, FACE } = Park, { button, line, at, hud } = S, $ = (id) => document.getElementById(id);
-  const KEYS = ['large', 'medium', 'force', 'distance', 'color'], SEE = { 9: 'red', 7: 'yellow', 6: 'green', 5: 'green', 3: 'blue', 4: 'blue' }, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), pick = (a) => a[Math.floor(Math.random() * a.length)], turn360 = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
+  const KEYS = ['large', 'medium', 'force', 'distance', 'color'], SEE = { 0: 'black', 1: 'magenta', 3: 'blue', 4: 'sky', 5: 'green', 6: 'green', 7: 'yellow', 9: 'red', 10: 'white' }, EASY = ['red', 'yellow', 'green', 'blue'], clamp = (v, a, b) => Math.max(a, Math.min(b, v)), pick = (a) => a[Math.floor(Math.random() * a.length)], turn360 = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
   const T = (x, y, size, s, fill = '#fff', more = '') => `<text x="${x}" y="${y}" text-anchor="middle" font-size="${size}" font-family="Jua, NanumSquareRound, sans-serif" fill="${fill}" ${more}>${s}</text>`;
   const set = (id, s) => { const e = $(id); if (e && e.dataset.s !== s) { e.dataset.s = s; e.innerHTML = s; } };
 
@@ -2122,7 +2122,7 @@ window.ParkRush = function (cfg = {}) {
     const h = hub.hand, out = [];
     for (const k of KEYS) {
       if (!only.includes(k)) continue;
-      if (k === 'color') { const d = document.createElement('div'); d.className = 'hand'; d.append(KIND.color[0]); for (const c of [null, ...Object.keys(HUE)]) { const b = document.createElement('button'); b.type = 'button'; b.textContent = c ? HUE[c][0] : '없음'; if (c) b.style.background = HUE[c][1]; b.onclick = () => { h.color = { red: 9, yellow: 7, green: 6, blue: 3 }[c] || -1; }; d.append(b); } out.push(d); continue; }
+      if (k === 'color') { const d = document.createElement('div'); d.className = 'hand'; d.append(KIND.color[0]); for (const c of [null, ...Object.keys(HUE)]) { const b = document.createElement('button'); b.type = 'button'; b.textContent = c ? HUE[c][0] : '색 모름'; if (c) { b.style.background = HUE[c][1]; b.style.color = c === 'black' || c === 'magenta' || c === 'blue' || c === 'red' ? '#fff' : '#1b2233'; } b.onclick = () => { h.color = c ? { red: 9, yellow: 7, green: 6, blue: 3, sky: 4, magenta: 1, white: 10, black: 0 }[c] : -1; }; d.append(b); } out.push(d); continue; }
       const [a, b, step] = { large: [-180, 540, 5], medium: [-2160, 2160, 15], force: [0, 100, 1], distance: [4, 60, 0.5] }[k], l = document.createElement('label'), i = document.createElement('input');
       l.className = 'hand'; i.type = 'range'; i.min = a; i.max = b; i.step = step; i.value = k === 'distance' ? 60 : h[k]; i.dataset.part = k; i.oninput = () => { h[k] = k === 'distance' ? (+i.value >= 60 ? -1 : i.value * 10) : +i.value; }; l.append(KIND[k][0], i); out.push(l);
     }
@@ -2140,7 +2140,7 @@ window.ParkRush = function (cfg = {}) {
     medium: { list: [1, 2, 3, 2, 5], ask: (w) => `${w}바퀴 돌려요`, val: (d, z) => Math.abs(d.turn - z) / 360, now: (d, z) => `지금 ${one(Math.abs(d.turn - z) / 360)}바퀴`, tol: 0.15, max: 6, how: '표시가 위로 올 때마다 세요', learn: '작고 가볍고, 몇 바퀴 돌았는지 알아요.' },
     force: { list: [20, 80, 50, 35, 65], ask: (w) => `${w < 30 ? '살살' : w > 75 ? '꾹' : '알맞게'}! 세기 ${w}`, val: (d) => d.value, now: (d) => `지금 세기 ${d.value}`, tol: 12, max: 100, how: '그 세기로 누르고 잠깐 있어요', learn: '누르는 힘을 숫자로 알려 줘요.' },
     distance: { list: [10, 30, 20, 45, 15], ask: (w) => `손을 ${w}cm에!`, val: (d) => (d.mm > 0 ? d.mm / 10 : null), now: (d) => (d.mm > 0 ? `지금 ${Math.round(d.mm / 10)}cm` : '안 보여요'), tol: 3, max: 60, how: '손바닥을 펴고 멈춰요', learn: '앞에 있는 것까지 얼마나 먼지 알려 줘요.' },
-    color: { list: ['red', 'blue', 'yellow', 'green', 'yellow'], ask: (w, i) => (i === 4 ? '바나나 색은?' : `${HUE[w][0]}을 찾아요`), now: (d) => (d.hue ? `지금 ${HUE[d.hue][0]}` : '색 없음'), off: (d, w) => (d.hue === w ? 0 : 9), how: '블록을 손톱만큼 띄워요', learn: '무슨 색인지 알아봐요.' },
+    color: { list: ['red', 'blue', 'green', 'sky', 'magenta', 'white', 'black', 'none', 'yellow'], ask: (w) => (w === 'yellow' ? '바나나 색은?' : w === 'none' ? '아무것도 대지 마요!' : `${HUE[w][0]}을 찾아요`), now: (d) => (d.hue ? `지금 ${HUE[d.hue][0]}` : '지금 색 모름'), off: (d, w) => ((d.hue || 'none') === w ? 0 : 9), how: '블록을 손톱만큼 띄워요', learn: '무슨 색인지 알아봐요.' },
   };
   function mission(k) {
     const M = MISSION[k], name = KIND[k][0], nextK = KEYS[KEYS.indexOf(k) + 1]; let i = 0, zero = null, hold = null, wait = 0, over = false, said = '';
@@ -2152,21 +2152,21 @@ window.ParkRush = function (cfg = {}) {
       if (!over) { if (me.skip) { me.skip = false; i = (i + 1) % M.list.length; zero = null; hold = null; } else if (t > wait && off <= 1) { if (hold === null) hold = t; if (t - hold > 750) next(t, true); } else hold = null; }
       const good = over || t < wait, h = hold === null ? 0 : Math.min(1, (t - hold) / 750), R = 96;
       set('mart', art(k, d)); set('mport', T(0, 0, 30, d ? `${S.PORT[d.port]} 자리` : '꽂아 주세요', C.yellow));
-      set('stars', M.list.map((_, n) => `<g transform="translate(${n * 62} 0) scale(.82)">${star(30, n < i ? C.yellow : '#3a4a8c')}</g>`).join(''));
+      set('stars', M.list.map((_, n) => `<g transform="translate(${(n - (M.list.length - 1) / 2) * (M.list.length > 5 ? 47 : 62)} 0) scale(${M.list.length > 5 ? 0.62 : 0.82})">${star(30, n < i ? C.yellow : '#3a4a8c')}</g>`).join(''));
       set('mask', T(0, 0, 56, over ? '다 맞췄어요!' : good ? '딱 맞았어요!' : M.ask(w, i), good ? C.yellow : '#fff')); set('mnow', T(0, 0, 40, d ? M.now(d, zero || 0) : '', '#bcd0ff'));
       if (k === 'large') set('mgauge', over ? '' : `<g transform="rotate(${w * 30})"><path d="M0 ${-R - 14} l-13 -42 h26z" fill="${C.leaf}" stroke="${C.ink}" stroke-width="4"/></g>`);
-      else if (k === 'color') set('mgauge', i === 4 || over ? '' : `<rect x="-58" y="-36" width="116" height="72" rx="12" fill="${HUE[w][1]}" stroke="${C.ink}" stroke-width="5"/>`);
+      else if (k === 'color') set('mgauge', w === 'yellow' || over ? '' : w === 'none' ? `<circle r="40" fill="#fff" stroke="${C.ink}" stroke-width="5"/><path d="M-27 27 L27 -27" stroke="#b3202a" stroke-width="9"/>` : `<rect x="-58" y="-36" width="116" height="72" rx="12" fill="${HUE[w][1]}" stroke="${w === 'black' ? '#fff' : C.ink}" stroke-width="5"/>`);
       else { const X = (n) => Math.max(0, Math.min(1, n / M.max)) * 440 - 220; set('mgauge', `<rect x="-226" y="-22" width="452" height="44" rx="22" fill="#172352" stroke="#fff" stroke-width="4"/>${over ? '' : `<rect x="${X(w - M.tol)}" y="-22" width="${X(w + M.tol) - X(w - M.tol)}" height="44" fill="${C.leaf}"/>`}${v === null ? '' : `<circle cx="${X(v).toFixed(0)}" r="20" fill="${C.yellow}" stroke="${C.ink}" stroke-width="5"/>`}`); }
       $('mhold').setAttribute('stroke-dasharray', `${(h * 2 * Math.PI * 172).toFixed(0)} 9999`);
-      const now = `${name} 미션 · ${Math.min(i, 5)} / 5`; if (now !== said) { said = now; hud(now); }
+      const now = `${name} 미션 · ${Math.min(i, M.list.length)} / ${M.list.length}`; if (now !== said) { said = now; hud(now); }
     } };
-    S.show(me); S.draw(park() + `<rect width="1000" height="540" fill="#172352" opacity=".84"/><g transform="translate(252 320)"><circle r="172" fill="#26377c" stroke="${KIND[k][1]}" stroke-width="7"/><circle id="mhold" r="172" fill="none" stroke="${C.leaf}" stroke-width="17" stroke-dasharray="0 9999" transform="rotate(-90)"/><g id="mart" transform="translate(0 -22) scale(1.6)"></g>${k === 'large' ? '<g transform="translate(0 -22)"><g id="mgauge"></g></g>' : ''}<g id="mport" transform="translate(0 134)"></g></g><g id="stars" transform="translate(576 132)"></g><g id="mask" transform="translate(700 258)"></g>${k === 'large' ? '' : '<g id="mgauge" transform="translate(700 338)"></g>'}<g id="mnow" transform="translate(700 ${k === 'large' ? 340 : 426})"></g><g transform="translate(700 482)">${T(0, 0, 26, M.how, '#9fb0e6')}</g>`);
+    S.show(me); S.draw(park() + `<rect width="1000" height="540" fill="#172352" opacity=".84"/><g transform="translate(252 320)"><circle r="172" fill="#26377c" stroke="${KIND[k][1]}" stroke-width="7"/><circle id="mhold" r="172" fill="none" stroke="${C.leaf}" stroke-width="17" stroke-dasharray="0 9999" transform="rotate(-90)"/><g id="mart" transform="translate(0 -22) scale(1.6)"></g>${k === 'large' ? '<g transform="translate(0 -22)"><g id="mgauge"></g></g>' : ''}<g id="mport" transform="translate(0 134)"></g></g><g id="stars" transform="translate(700 132)"></g><g id="mask" transform="translate(700 258)"></g>${k === 'large' ? '' : '<g id="mgauge" transform="translate(700 338)"></g>'}<g id="mnow" transform="translate(700 ${k === 'large' ? 340 : 426})"></g><g transform="translate(700 482)">${T(0, 0, 26, M.how, '#9fb0e6')}</g>`);
     handBox([k]); line('맞출 때마다 친구와 바꿔 가며 해요. 맞춘 채로 잠깐 멈추면 별이 켜져요.', 'small'); button('다른 문제로', () => { me.skip = true; }, 'go second'); button('그만하기', menu, 'link');
   }
 
   // ---------- 센서 연주하기 ----------
   const NOTE = [['도', 262], ['레', 294], ['미', 330], ['파', 349], ['솔', 392], ['라', 440], ['시', 494], ['높은 도', 523]], RAIN = ['#e8453c', '#f7892b', '#ffd23f', '#3bb54a', '#5db3d8', '#3f6fe8', '#a274c9', '#e8453c'];
-  const CHORD = { red: [262, 330, 392], yellow: [349, 440, 523], green: [392, 494, 587], blue: [440, 523, 659] }, BOX = [262, 262, 392, 392, 440, 440, 392, 0, 349, 349, 330, 330, 294, 294, 262, 0, 392, 392, 349, 349, 330, 330, 294, 0, 392, 392, 349, 349, 330, 330, 294, 0, 262, 262, 392, 392, 440, 440, 392, 0, 349, 349, 330, 330, 294, 294, 262, 0]; // 작은 별
+  const CHORD = { red: [262, 330, 392], yellow: [349, 440, 523], green: [392, 494, 587], blue: [440, 523, 659], sky: [294, 349, 440], magenta: [330, 392, 494], white: [523, 659, 784], black: [220, 262, 330] }, BOX = [262, 262, 392, 392, 440, 440, 392, 0, 349, 349, 330, 330, 294, 294, 262, 0, 392, 392, 349, 349, 330, 330, 294, 0, 392, 392, 349, 349, 330, 330, 294, 0, 262, 262, 392, 392, 440, 440, 392, 0, 349, 349, 330, 330, 294, 294, 262, 0]; // 작은 별
   const zone = (mm) => (mm >= 50 && mm < 450 ? Math.floor((mm - 50) / 50) : -1);
   const play = (e, shift = 1) => { if (e.k === 'distance') S.tone(NOTE[e.v][1] * shift * 2, { sec: 0.5 }); if (e.k === 'force') S.tone(e.v ? 110 : 190, { sec: e.v ? 0.4 : 0.16, vol: e.v ? 0.6 : 0.25, type: 'sine', to: e.v ? 42 : 120 }); if (e.k === 'color') CHORD[e.v].forEach((f) => S.tone(f * shift, { sec: 0.7, vol: 0.1 })); if (e.k === 'medium') S.tone(e.v * shift * 2, { sec: 0.35, vol: 0.13, type: 'sine' }); };
   const nameOf = (e) => (e.k === 'distance' ? NOTE[e.v][0] : e.k === 'force' ? (e.v === 1 ? '쿵!' : e.v === 0 ? '톡' : '북') : e.k === 'color' ? HUE[e.v][0] : '또르르');
@@ -2176,7 +2176,7 @@ window.ParkRush = function (cfg = {}) {
   function score(lv) {
     const out = [], kinds = ['distance', 'force', 'color']; let last = '';
     while (out.length < LEVEL[lv].n) {
-      const k = out.length < 3 ? kinds[out.length] : lv === 3 && out.length % 5 === 4 ? 'medium' : pick(kinds), v = k === 'distance' ? pick(lv === 1 ? [0, 2, 4, 7] : [0, 1, 2, 3, 4, 5, 6, 7]) : k === 'force' ? (lv === 1 ? 2 : pick([0, 1])) : k === 'color' ? pick(Object.keys(HUE)) : 0; if (k + v === last) continue; last = k + v; out.push({ k, v });
+      const k = out.length < 3 ? kinds[out.length] : lv === 3 && out.length % 5 === 4 ? 'medium' : pick(kinds), v = k === 'distance' ? pick(lv === 1 ? [0, 2, 4, 7] : [0, 1, 2, 3, 4, 5, 6, 7]) : k === 'force' ? (lv === 1 ? 2 : pick([0, 1])) : k === 'color' ? pick(EASY) : 0; if (k + v === last) continue; last = k + v; out.push({ k, v });
     } return out;
   }
   function band(lv = 0) {
@@ -2216,7 +2216,7 @@ window.ParkRush = function (cfg = {}) {
   }
 
   // ---------- 타겟 맞추기 ----------
-  const CLUE = { red: ['소방차', '딸기', '토마토'], yellow: ['바나나', '병아리', '해바라기'], green: ['나뭇잎', '오이', '개구리'], blue: ['바다', '블루베리', '여름 하늘'] };
+  const CLUE = { red: ['소방차', '딸기', '토마토'], yellow: ['바나나', '병아리', '해바라기'], green: ['나뭇잎', '오이', '개구리'], blue: ['바다', '블루베리', '고래'], sky: ['맑은 하늘', '얼음', '비눗방울'], magenta: ['진달래', '진한 분홍', '용과 껍질'], white: ['눈사람', '우유', '솜사탕 구름'], black: ['까마귀', '밤하늘', '김밥의 김'] };
   /* 과녁 하나: val 지금 값, want 목표, tol 맞은 것으로 볼 차이, full 과녁 끝까지의 차이, still 가만히 있는 것으로 볼 흔들림 */
   const AIM = {
     distance: (lv, two) => { const w = lv === 1 ? pick([10, 20, 30, 40]) : 7 + Math.floor(Math.random() * 42); return { text: `${w}cm`, how: '손을 이만큼 띄워요', want: w, tol: lv === 1 ? 3 : two ? 2.5 : 1.5, full: 20, still: 3, val: (d) => (d.mm > 0 && d.mm < 700 ? d.mm / 10 : null), now: (v) => `지금 ${Math.round(v)}cm` }; },
@@ -2280,7 +2280,7 @@ window.ParkRush = function (cfg = {}) {
   window.ParkLab = {
     stage: null, teacher: shoot.teach, together: shoot.roomName, shoot,
     items: () => [
-      ...KEYS.map((k, i) => ({ name: `${KIND[k][0]} 미션`, sub: ['시곗바늘처럼 맞춰요', '바퀴를 세며 돌려요', '살살, 꾹 눌러요', '손으로 거리를 맞춰요', '같은 색을 찾아요'][i], note: `${i + 1}번째 친구`, open: () => mission(k), pic: `<g transform="scale(.95)">${PART[k](k === 'color' ? HUE.red[1] : 0)}</g>` })),
+      ...KEYS.map((k, i) => ({ name: `${KIND[k][0]} 미션`, sub: ['시곗바늘처럼 맞춰요', '바퀴를 세며 돌려요', '살살, 꾹 눌러요', '손으로 거리를 맞춰요', '여덟 가지 색을 찾아요'][i], note: `${i + 1}번째 친구`, open: () => mission(k), pic: `<g transform="scale(.95)">${PART[k](k === 'color' ? HUE.red[1] : 0)}</g>` })),
       { name: '센서 연주하기', sub: '손, 세기, 색으로 음악을!', note: '함께 연주하기', open: () => band(), pic: RAIN.slice(0, 7).map((c, i) => `<rect x="${-77 + i * 22}" y="${20 - i * 11}" width="19" height="${34 + i * 9}" rx="5" fill="${c}"/>`).join('') },
       { name: '타겟 맞추기', sub: '점점 어려워지는 과녁', note: '마지막 게임 · ' + shoot.left(), open: shoot.open, pic: board(52) },
       shoot.card(board(44)),
