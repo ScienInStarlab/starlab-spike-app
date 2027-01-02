@@ -2995,8 +2995,8 @@ window.ParkRush = function (cfg = {}) {
 })();
 </script>
 <script>
-/* 2단계: 내 불빛 영화관, 회전목마 손님 주문, 꾹! 누른 만큼 회전목마. 모형: 라지 모터(A) 위에 긴 판 하나와 손님 둘, 힘 센서(B).
-   아이들이 코딩하는 것: 그림을 차례로 켜기, 양쪽으로 몇 바퀴 돌기, 힘 센서를 누른 세기만큼 소리 내고 돌기. 세 게임 모두 아이의 코드가 돌아야 움직인다. */
+/* 2단계: 회전목마 손님 주문, 꾹! 누른 만큼 회전목마. 모형: 라지 모터(A) 위에 긴 판 하나와 손님 둘, 힘 센서(B).
+   아이들이 코딩하는 것: 양쪽으로 몇 바퀴 돌기, 힘 센서를 누른 세기만큼 소리 내고 돌기. 게임은 모두 아이의 코드가 돌아야 움직인다. */
 (function () {
   const S = window.Starlab, { C, rabbit, turtle, lights, star } = Fitness, { carousel, force, park, hub, FACE, TINT } = Park, { block, blank, button, line, at, hud, number } = S, { lit } = ParkKit, $ = (id) => document.getElementById(id);
   const PARTS = [[0, 'motor', '라지 모터'], [1, 'force', '힘 센서']], NONE = Array(25).fill(0), BX = (t) => [...t.replace(/ /g, '')].map(Number), wrap180 = (d) => ((((d + 180) % 360) + 360) % 360) - 180, pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -3004,48 +3004,13 @@ window.ParkRush = function (cfg = {}) {
   const set = (id, s) => { const e = $(id); if (e && e.dataset.s !== s) { e.dataset.s = s; e.innerHTML = s; } };
   const stage = { key: 'parkmini', title: '2단계<br>불빛 영화와 회전목마', backName: '단계 고르기', back: () => window.ParkStages(), backdrop: () => park(), figure: (h) => `<g transform="translate(0 76)">${carousel(h * 0.5)}</g>`, parts: [], turns: { main: 0 }, sensors: { light: () => new Motion.LightWatch(), film: () => new Motion.HoldWatch(200), grip: () => ({ v: 0, feed(list) { const d = list.find((x) => x.kind === 'force'); if (d) this.v = d.value; } }) }, model: { axes: { main: [{ port: 0, sign: 1 }] }, touch: 1, light: true } };
   const NOCODE = '우리 코드가 회전목마를 돌려야 해요!';
-  /* 영화는 허브만 있으면 되고, 회전목마 게임은 줄을 먼저 확인한다. */
+  /* 회전목마 게임은 줄을 먼저 확인한다. */
   const ready = (go) => () => { if (S.link.virtual || (S.link.seen.has('motor0') && S.link.seen.has('force1'))) return go(); S.partCheck({ ...stage, parts: PARTS }, go); };
   const counter = () => { let c = S.link.counters.main; if (!(c instanceof Motion.SpinWatch)) c = S.link.counters.main = new Motion.SpinWatch('motor0'); return c; };
   const degOf = () => { const c = S.link.counters.main; return c && c.segs ? c.segs.reduce((a, b) => a + b, 0) : 0; }, held = () => Object.values(S.link.touch.down).some(Boolean);
   const nowLight = () => { const w = S.link.sensors.light; return w && w.now && ParkKit.lightOk() ? [...w.now].map(Number) : NONE; };
   const P = window.Program;
   P.order = (a, b, pic, speed = 50) => [[function* (h) { if (a) yield h.turn('main', speed, 360 * a); if (b) yield h.turn('main', speed, -360 * b); if (pic) yield h.show(pic, 2); }]];
-
-  // ---------- 내 불빛 영화관 ----------
-  const BOX = [BX('11111 10001 10001 10001 11111'), BX('00000 01110 01010 01110 00000'), BX('00000 00000 00100 00000 00000')], LINE = [0, 1, 2, 3, 4].map((c) => Array.from({ length: 25 }, (_, i) => +(i % 5 === c)));
-  const FILMS = [['작아지는 상자', BOX], ['달리는 선', LINE], ['내가 만든 영화', null]], seenFilm = [0, 0, 0], same = (a, b) => a.every((v, i) => v === b[i]);
-  function cinema() {
-    const v = S.link.virtual, mine = [0, 1, 2, 3, 4].map(() => [...NONE]), sec = { n: 1 }; let shots = [], going = false, play = null, last = 0, clap = -9999, tip = '장면을 차례로 켜면<br>영화가 돼요';
-    const judge = (t) => {
-      const list = shots; shots = []; if (!list.length) return; const on = list.map((s) => s.on);
-      let k = FILMS.findIndex(([, f]) => f && f.length === on.length && (f.every((p, i) => same(p, on[i])) || (f === LINE && f.every((p, i) => same(p, on[on.length - 1 - i]))))), why = '';
-      if (k < 0) {
-        const near = [BOX, LINE].map((f) => ({ f, bad: f.findIndex((p, i) => !on[i] || !same(p, on[i])) })).filter((x) => x.bad > 0 || on.length > x.f.length).sort((a, b) => b.bad - a.bad)[0], kinds = new Set(list.map((s) => s.key)).size;
-        if (near && near.bad > 0 && !seenFilm[near.f === BOX ? 0 : 1] && kinds <= 5) why = on[near.bad] ? `${near.bad + 1}번째 장면이 달라요` : `${near.bad + 1}번째 장면이 더 있어야 해요`;
-        else if (kinds >= 3) k = 2; else why = '서로 다른 장면이<br>세 개는 있어야 해요';
-      }
-      play = { on, t, k }; clap = t; if (k >= 0) { seenFilm[k] = 1; S.beep([659, 880, 1175, 1319], 0.1); tip = `${FILMS[k][0]} 성공!<b>${seenFilm.filter(Boolean).length} / 3</b>`; } else { S.beep([392, 440]); tip = why; }
-      if (seenFilm.every(Boolean) && k >= 0) setTimeout(() => { if (S.isView(me)) { S.popup('오늘의 영화 세 편!', ['장면을 차례로 켜서 움직이는 그림을 만들었어요.'], 3); S.beep([523, 659, 784, 1047, 1319], 0.13); setTimeout(() => { if (S.isView(me)) $('pop').hidden = true; }, 2600); } }, 3200);
-    };
-    const me = {
-      frame(t) {
-        const now = nowLight(); let on = now; if (play && !lit(now) && !shots.length) on = play.on[Math.floor((t - play.t) / 380) % play.on.length]; set('screen', lights(on, 50, '#ffd23f', '#24346e'));
-        set('strip', shots.length || play ? (shots.length ? shots.map((s) => s.on) : play.on).slice(-8).map((p, i, q) => `<g transform="translate(${635 + (i - (q.length - 1) / 2) * 62} 0)"><rect x="-27" y="-27" width="54" height="54" rx="7" fill="#172352" stroke="#fff" stroke-width="3"/>${lights(p, 9)}</g>`).join('') : '');
-        for (let i = 0; i < 3; i++) at('seat' + i, 505 + i * 130, 534 - Math.abs(Math.sin(t / 240 + i)) * (t - clap < 3600 ? 16 : 3), 'scale(.38)'); set('list', FILMS.map(([n, f], i) => `<g transform="translate(176 ${258 + i * 92})"><rect x="-150" y="-38" width="300" height="76" rx="16" fill="${seenFilm[i] ? '#0f8a7f' : '#26377c'}" stroke="#fff" stroke-width="3"/>${(f || [FACE]).slice(0, f ? 3 : 1).map((p, j) => `<g transform="translate(${-118 + j * 38} 0)">${f ? lights(f === LINE ? LINE[j * 2] : p, 6.4) : T(0, 11, 34, '?', C.yellow)}</g>`).join('')}${T(f ? 68 : 20, 9, 23, (seenFilm[i] ? '✓ ' : '') + n)}</g>`).join(''));
-        if (shots.length && ((v ? !S.link.hub.running : S.link.code.running === false) || t - last > 3600)) judge(t); if (me.say !== tip) hud(me.say = tip);
-      },
-      film(f, t) { if (!going || !ParkKit.lightOk()) return; shots.push(f); last = t; play = null; tip = `장면 ${shots.length}`; S.tone(520 + shots.length * 60, { sec: 0.12, vol: 0.1 }); },
-      program(running) { if (running) { shots = []; play = null; } },
-    };
-    S.show(me); S.draw(`<rect width="1000" height="540" fill="#101a42"/><path d="M0 470 H1000 V540 H0Z" fill="#26377c"/><rect x="455" y="36" width="360" height="330" rx="18" fill="#0b1230" stroke="${C.yellow}" stroke-width="8"/><path d="M400 0 H455 V400 Q420 380 400 400Z M870 0 H815 V400 Q850 380 870 400Z" fill="${C.red}" stroke="${C.ink}" stroke-width="5"/><g id="screen" transform="translate(635 201)"></g><g id="strip" transform="translate(0 412)"></g><g id="list"></g><g id="seat0">${rabbit()}</g><g id="seat1">${turtle()}</g><g id="seat2">${rabbit()}</g>`);
-    if (v) {
-      going = true; const eds = mine.map((p, i) => ParkKit.editor(p, `${i + 1}번째 장면`)), fill = (f) => { mine.forEach((p, i) => { for (let j = 0; j < 25; j++) p[j] = f[i] ? f[i][j] : 0; }); eds.forEach((e) => e.put()); };
-      S.code([block('hat', '프로그램이 시작될 때'), block('light', '[장면] 을(를)', number(sec, 'n', 1, 3), '초동안 켜기'), blank()]); S.side(...eds).classList.add('row', 'wide');
-      button('시작', () => { const f = mine.filter((p) => lit(p)); if (f.length) S.link.hub.program(...P.slides(f, sec.n)); else { tip = '네모를 눌러<br>장면을 그려요'; } }); button('상자 세 장 넣기', () => fill(BOX), 'go second'); button('선 다섯 장 넣기', () => fill(LINE), 'go second'); line('빈 장면은 건너뛰어요. 진짜 허브에서는 스파이크 앱에서 우리가 그려요.', 'small');
-    } else { line('영화 세 편을 만들어요. 작아지는 상자, 달리는 선, 그리고 내가 만든 영화!'); button('준비됐어요', () => { S.clear(); going = true; line('허브에서 우리가 만든 영화 프로그램을 시작해요. 끝까지 켜지면 달나라 영화관에서 이어서 보여 줘요.'); line('서로 다른 장면이 세 개보다 많으면 내가 만든 영화가 돼요.', 'small'); button('그만하기', menu, 'link'); }); }
-    button('그만하기', () => { if (v) S.link.hub.stop(); menu(); }, 'link');
-  }
 
   // ---------- 회전목마 손님 주문 ----------
   const ORDERS = [['토끼', 2, 2, 0], ['거북이', 3, 1, 0], ['별 손님', 1, 4, 1]], served = [0, 0, 0];
@@ -3196,7 +3161,6 @@ window.ParkRush = function (cfg = {}) {
 
   function menu() {
     FitnessMenu(stage, park() + '<g id="ride" transform="translate(500 474) scale(1.5)"></g>', (t) => set('ride', carousel(t / 2600)), [
-      { name: '내 불빛 영화관', sub: '장면을 차례로 켜요', note: '1번 프로그램', open: cinema, pic: `<rect x="-62" y="-54" width="124" height="108" rx="10" fill="#0b1230" stroke="${C.yellow}" stroke-width="5"/>${lights(BOX[0], 18)}` },
       { name: '회전목마 손님 주문', sub: '이쪽으로, 저쪽으로!', note: '2번 프로그램', open: ready(orders), pic: `<g transform="translate(0 52) scale(.62)">${carousel(0.06)}</g>` },
       { name: '꾹! 누른 만큼', sub: '1분 동안 겨루기', note: '3번 프로그램', open: ready(duel), pic: `<circle r="54" fill="#2c3f8a" stroke="${C.ink}" stroke-width="4"/><path d="${arc(44, 76, 10, 52)}" fill="${C.yellow}"/><g transform="rotate(60)"><rect x="-7" y="-46" width="14" height="92" rx="3" fill="#7a3b2e" stroke="${C.ink}" stroke-width="3"/></g>` },
       { name: NAME, sub: '저마다 자기 기기로', note: '방 번호를 넣어요', open: ready(join), pic: `<g transform="translate(0 4)">${force(true)}</g>` },
