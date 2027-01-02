@@ -4451,16 +4451,18 @@ def acc(p, k): return (ACC[p] or ((2000, 2000) if device.ready(p) and device.id(
 def each(m, f): return [f(p) for p in m] if isinstance(m, list) else f(m)
 def top(p): return motor.info(p)[1]
 def spd(s, p): return floor(s / 10000 * top(p))
-def pct(v): return rnd(clamp(v * 100, -10000, 10000))`,[`motor`,`device`,`floor`],[`rnd`,`clamp`,`acc`]],mwait:[`async def mwait(this, ps, f):
+def pct(v): return rnd(clamp(v * 100, -10000, 10000))`,[`motor`,`device`,`floor`],[`rnd`,`clamp`,`acc`]],mwait:[`async def mwait(this, ps, f, ms=0):
     try:
         m = mot(ps)
-        if m is not None: await this.hold(f(m), lambda: motor.stop(m))
+        if m is not None:
+            f(m)
+            await this.hold(ms, lambda: motor.stop(m), m if isinstance(m, list) else [m])
     except OSError: pass`,[],[`mot`]],mturn:[`def mturn(this, ps, way, unit, v):
     def go(m):
         s, o, a, d = each(m, lambda p: way * spd(SPD[p], p)), each(m, lambda p: STP[p]), each(m, lambda p: acc(p, 0)), each(m, lambda p: acc(p, 1))
         if unit == 0: return motor.run_for_time(m, rnd(clamp(v, 0, 60) * 1000), s, stop=o, acceleration=a, deceleration=d)
         return motor.run_for_degrees(m, rnd(clamp(v * unit, -2147483648, 2147483647)), s, stop=o, acceleration=a, deceleration=d)
-    return mwait(this, ps, go)`,[],[`mwait`]],mgoto:[`def mgoto(this, ps, way, v):
+    return mwait(this, ps, go, 0 if unit else rnd(clamp(v, 0, 60) * 1000))`,[],[`mwait`]],mgoto:[`def mgoto(this, ps, way, v):
     return mwait(this, ps, lambda m: motor.run_to_absolute_position(m, v, each(m, lambda p: spd(SPD[p], p)), direction=way, stop=each(m, lambda p: STP[p]), acceleration=each(m, lambda p: acc(p, 0)), deceleration=each(m, lambda p: acc(p, 1))))`,[],[`mwait`]],mrel:[`def mrel(this, ps, v, s):
     return mwait(this, ps, lambda m: motor.run_to_relative_position(m, v, each(m, lambda p: spd(pct(s), p)), stop=each(m, lambda p: STP[p]), acceleration=each(m, lambda p: acc(p, 0)), deceleration=each(m, lambda p: acc(p, 1))))`,[],[`mwait`]],mdo:[`def mdo(ps, f):
     try:
@@ -4491,10 +4493,13 @@ def mspd(): return floor(MV[0] / 10000 * min(top(MV[1][0]), top(MV[1][1])))`,[`m
         if MV[1] is None: return
         s, a, P = way * mspd(), MV[3], motor_pair.PAIR_1
         off = lambda: motor_pair.stop(P, stop=MV[2])
-        if unit == "s": await this.hold(motor_pair.move_for_time(P, rnd(clamp(v, 0, 60) * 1000), st, velocity=s, stop=MV[2], acceleration=a[0], deceleration=a[1]), off)
+        if unit == "s":
+            motor_pair.move_for_time(P, rnd(clamp(v, 0, 60) * 1000), st, velocity=s, stop=MV[2], acceleration=a[0], deceleration=a[1])
+            await this.hold(rnd(clamp(v, 0, 60) * 1000), off, MV[1])
         else:
             d = v * 10 / MV[4] * 360 if unit == "cm" else v * 25.4 / MV[4] * 360 if unit == "in" else v * unit
-            await this.hold(motor_pair.move_for_degrees(P, rnd(clamp(d, -2147483648, 2147483647)), st, velocity=s, stop=MV[2], acceleration=a[0], deceleration=a[1]), off)
+            motor_pair.move_for_degrees(P, rnd(clamp(d, -2147483648, 2147483647)), st, velocity=s, stop=MV[2], acceleration=a[0], deceleration=a[1])
+            await this.hold(0, off, MV[1])
     except (ValueError, OSError, TypeError): pass`,[],[`pair`,`rnd`,`clamp`]],msteer:[`def msteer(st):
     try:
         if MV[1] is not None: motor_pair.move(motor_pair.PAIR_1, st, velocity=mspd(), acceleration=MV[3][0])
@@ -4515,8 +4520,8 @@ def face(n):
     LT[1] = n % 4
     hub.light_matrix.set_orientation(LT[1])`,[`hub`,`floor`],[`rnd`]],text:[`async def text(this, s):
     try:
-        await this.hold(hub.light_matrix.write(s, LT[0], 500), hub.light_matrix.clear)
-        if len(s) == 1: await this.wait(500)
+        hub.light_matrix.write(s, LT[0], 500)
+        await this.hold(500 * len(s) + (500 if len(s) == 1 else 0), hub.light_matrix.clear)
     except Halt:
         hub.light_matrix.clear()
         raise`,[],[`lit`]],ontime:[`async def ontime(this, v):
@@ -4536,7 +4541,10 @@ def tell(*b):
 def setv(i, v, a, b):
     SV[i] = rnd(clamp(v, a, b))
     tell(ustruct.pack("<BBhb", 26, *SV))
-def freq(n): return rnd(440 * 2 ** ((clamp(n, 0, 108) - 69) / 12))`,[],[`tun`,`rnd`,`clamp`]],beep:[`async def beep(this, n, sec): await this.hold(hub.sound.beep(freq(n), floor(sec * 1000), SV[0]), hub.sound.stop)`,[`floor`],[`snd`]],play:[`_got = set()
+def freq(n): return rnd(440 * 2 ** ((clamp(n, 0, 108) - 69) / 12))`,[],[`tun`,`rnd`,`clamp`]],beep:[`async def beep(this, n, sec):
+    ms = floor(sec * 1000)
+    hub.sound.beep(freq(n), ms, SV[0])
+    await this.hold(ms, hub.sound.stop)`,[`floor`],[`snd`]],play:[`_got = set()
 _cid = [0]
 try: tunnel.callback(lambda d: _got.add(bytes(d)[1]))
 except Exception: pass
@@ -4587,23 +4595,29 @@ class Stack:
                 print("~", t.n, "stop", repr(e))
                 raise
             print("~", t.n, "end")
-            t.busy = False
+            t.busy, t.off = False, None
             if t.kind == 0: return
             if t.kind == 1: t.old = bool(t.key())
-            await runloop.sleep_ms(0)
+            await runloop.sleep_ms(1)
     async def wait(t, ms):
         a = utime.ticks_ms()
         while True:
-            await runloop.sleep_ms(max(0, min(20, ms - utime.ticks_diff(utime.ticks_ms(), a))))
+            await runloop.sleep_ms(max(1, min(20, ms - utime.ticks_diff(utime.ticks_ms(), a))))
             if t.kill: raise Halt()
             if utime.ticks_diff(utime.ticks_ms(), a) >= ms: return
-    async def hold(t, job, off):
+    async def hold(t, ms, off, ps=()):
+        # 허브의 "끝났다" 신호를 기다리지 않는다: 정한 시간을 쉬고, 모터는 멈춘 것을 직접 본다
         t.off = off
         print("~", t.n, "wait")
-        r = await job
+        if ms: await t.wait(ms)
+        n, still, moved = 0, 0, ms > 0
+        while ps and (still < 3 or not (moved or n >= 10)):
+            await t.wait(20)
+            n += 1
+            if any([motor.velocity(p) for p in ps]): moved, still = True, 0
+            else: still += 1
         t.off = None
-        print("~", t.n, "done", r)
-        if t.kill: raise Halt()
+        print("~", t.n, "done")
     def end(t):
         if t.busy and not t.kill:
             t.kill = True
