@@ -2131,41 +2131,37 @@ window.ParkRush = function (cfg = {}) {
   const handBox = (only) => { if (!S.link.virtual) return; const s = S.side(...hands(S.link.hub, only)); s.classList.add('hands'); return s; };
   const need = (ks) => { const no = ks.filter((k) => !P()[k]); return no.length ? `${no.map((k) => KIND[k][0]).join(', ')}를 꽂아 주세요` : ''; };
 
-  // ---------- 부품 탐험 ----------
-  const TEST = {
-    large: [['3시에 맞추기', (d) => Math.abs(turn360(d.angle - 90)) < 8], ['한 바퀴 돌리기', (d, m) => m.hi - m.lo > 350]],
-    medium: [['한 바퀴 돌리기', (d, m) => m.hi - m.lo > 350], ['다섯 바퀴 돌리기', (d, m) => m.hi - m.lo > 1780]],
-    force: [['살살 (40 아래)', (d, m) => m.soft], ['꾹 (80 위)', (d, m) => m.hard]],
-    distance: [['10cm보다 가까이', (d) => d.mm > 0 && d.mm < 100], ['40cm보다 멀리', (d, m) => m.near && d.mm > 400]],
-    color: [['두 가지 색', (d, m) => m.hues.size > 1], ['네 가지 색', (d, m) => m.hues.size > 3]],
-  };
-  const SAY = {
-    large: (d) => `${(Math.round(((d.angle % 360) + 360) % 360 / 30) % 12) || 12}시 쪽`, medium: (d, m) => `${(Math.abs(d.turn - m.zero) / 360).toFixed(1)}바퀴`, force: (d) => `세기 ${d.value}`, distance: (d) => (d.mm > 0 ? `${Math.round(d.mm / 10)}cm` : '안 보여요'), color: (d) => (d.hue ? HUE[d.hue][0] : '색 없음'),
-  };
+  // ---------- 부품 미션: 선생님 설명을 듣고, 그 부품 하나로 다섯 번 맞춘다 ----------
   const art = (k, d) => PART[k](!d ? 0 : k === 'large' || k === 'medium' ? d.angle : k === 'force' ? d.value : d.hue ? HUE[d.hue][1] : '');
-  function explore() {
-    const mem = {}, ok = {}; let over = false, count = -1;
-    for (const k of KEYS) { mem[k] = { hi: -1e9, lo: 1e9, hues: new Set(), peak: 0, zero: P()[k] && P()[k].turn || 0 }; ok[k] = [0, 0]; }
-    const me = {
-      frame() {
-        let done = 0;
-        for (const k of KEYS) {
-          const d = P()[k], m = mem[k];
-          if (d) {
-            if (d.turn !== undefined) { m.hi = Math.max(m.hi, d.turn); m.lo = Math.min(m.lo, d.turn); }
-            if (k === 'force') { if (d.value > 4) m.peak = Math.max(m.peak, d.value); else if (m.peak) { if (m.peak <= 40) m.soft = 1; if (m.peak >= 80) m.hard = 1; m.peak = 0; } if (d.value >= 80) m.hard = 1; }
-            if (d.hue) m.hues.add(d.hue); if (d.mm > 0 && d.mm < 100) m.near = 1;
-            TEST[k].forEach(([, f], i) => { if (!ok[k][i] && f(d, m)) { ok[k][i] = 1; S.beep([784, 1047], 0.08); } });
-          }
-          set('pa_' + k, art(k, d)); set('pp_' + k, d ? T(0, 0, 24, `${S.PORT[d.port]} 자리`, C.yellow) : T(0, 0, 24, '꽂아 주세요', '#9fb0e6')); set('pv_' + k, T(0, 0, 31, d ? SAY[k](d, m) : '?'));
-          set('pc_' + k, TEST[k].map(([t], i) => `<circle cx="-68" cy="${i * 42 - 7}" r="13" fill="${ok[k][i] ? C.leaf : 'none'}" stroke="#fff" stroke-width="3"/>${ok[k][i] ? `<path d="M-74 ${i * 42 - 7} l5 5 8 -10" fill="none" stroke="#fff" stroke-width="4"/>` : ''}<text x="-48" y="${i * 42}" font-size="18" font-family="Jua, NanumSquareRound, sans-serif" fill="#fff">${t}</text>`).join(''));
-          if (ok[k][0] && ok[k][1]) done++;
-        }
-        if (done !== count) { count = done; hud(`다섯 부품을 만나요 · ${done} / 5`); if (done === 5 && !over) { over = true; S.beep([523, 659, 784, 1047], 0.12); setTimeout(() => { if (!S.isView(me)) return; S.popup('다섯 부품과 친구가 됐어요!', ['이제 센서로 연주하고, 과녁도 맞혀 봐요.'], 3); S.clear(); button('센서 연주하기', band); button('타겟 맞추기', shoot.open); button('한 번 더 탐험하기', explore, 'go second'); button('다른 것 하기', menu, 'link'); }, 1200); } }
-      },
-    };
-    S.show(me); S.draw(park() + '<rect width="1000" height="540" fill="#172352" opacity=".55"/>' + KEYS.map((k, i) => `<g transform="translate(${108 + i * 196} 0)"><rect x="-92" y="86" width="184" height="432" rx="20" fill="#26377c" stroke="${KIND[k][1]}" stroke-width="5"/>${T(0, 128, 27, KIND[k][0])}<g id="pp_${k}" transform="translate(0 160)"></g><g id="pa_${k}" transform="translate(0 246) scale(1.1)"></g><g id="pv_${k}" transform="translate(0 362)"></g><g id="pc_${k}" transform="translate(0 424)"></g></g>`).join(''));
-    handBox(); line(S.link.virtual ? '막대를 움직여 부품을 만져 보는 연습이에요.' : '부품을 하나씩 꽂고 손으로 돌리고, 누르고, 가리고, 색을 대 봐요. 아무 자리에 꽂아도 돼요.', 'small'); button('그만하기', menu, 'link');
+  const clock = (a) => (Math.round((((a % 360) + 360) % 360) / 30) % 12) || 12, one = (v) => v.toFixed(1);
+  /* list: 맞출 값 다섯, ask: 무엇을 할까, now: 지금 값, off: 얼마나 벗어났나(1보다 작으면 맞음), max: 눈금 끝 */
+  const MISSION = {
+    large: { list: [3, 9, 6, 11, 12], ask: (w) => `${w}시에 맞춰요`, now: (d) => `지금 ${clock(d.angle)}시`, off: (d, w) => Math.abs(turn360(d.angle - w * 30)) / 11, how: '손으로 천천히 돌려요', learn: '힘이 세고, 어느 쪽을 보는지 알아요.' },
+    medium: { list: [1, 2, 3, 2, 5], ask: (w) => `${w}바퀴 돌려요`, val: (d, z) => Math.abs(d.turn - z) / 360, now: (d, z) => `지금 ${one(Math.abs(d.turn - z) / 360)}바퀴`, tol: 0.15, max: 6, how: '표시가 위로 올 때마다 세요', learn: '작고 가볍고, 몇 바퀴 돌았는지 알아요.' },
+    force: { list: [20, 80, 50, 35, 65], ask: (w) => `${w < 30 ? '살살' : w > 75 ? '꾹' : '알맞게'}! 세기 ${w}`, val: (d) => d.value, now: (d) => `지금 세기 ${d.value}`, tol: 12, max: 100, how: '그 세기로 누르고 잠깐 있어요', learn: '누르는 힘을 숫자로 알려 줘요.' },
+    distance: { list: [10, 30, 20, 45, 15], ask: (w) => `손을 ${w}cm에!`, val: (d) => (d.mm > 0 ? d.mm / 10 : null), now: (d) => (d.mm > 0 ? `지금 ${Math.round(d.mm / 10)}cm` : '안 보여요'), tol: 3, max: 60, how: '손바닥을 펴고 멈춰요', learn: '앞에 있는 것까지 얼마나 먼지 알려 줘요.' },
+    color: { list: ['red', 'blue', 'yellow', 'green', 'yellow'], ask: (w, i) => (i === 4 ? '바나나 색은?' : `${HUE[w][0]}을 찾아요`), now: (d) => (d.hue ? `지금 ${HUE[d.hue][0]}` : '색 없음'), off: (d, w) => (d.hue === w ? 0 : 9), how: '블록을 손톱만큼 띄워요', learn: '무슨 색인지 알아봐요.' },
+  };
+  function mission(k) {
+    const M = MISSION[k], name = KIND[k][0], nextK = KEYS[KEYS.indexOf(k) + 1]; let i = 0, zero = null, hold = null, wait = 0, over = false, said = '';
+    const won = () => { over = true; S.beep([523, 659, 784, 1047], 0.12); setTimeout(() => { if (!S.isView(me)) return; S.popup(`${name} 미션, 성공!`, [`${name}: ${M.learn}`, nextK ? '다음 친구 이야기를 들어 봐요.' : '다섯 친구를 모두 만났어요. 이제 연주해 봐요!'], 3); S.clear(); button(nextK ? `다음 친구: ${KIND[nextK][0]}` : '센서 연주하기', nextK ? () => mission(nextK) : () => band()); button('한 번 더', () => mission(k), 'go second'); button('다른 것 하기', menu, 'link'); }, 900); };
+    const next = (t, star) => { wait = t + 900; hold = null; if (star) S.beep([784, 1047], 0.09); i++; zero = null; if (i >= M.list.length) won(); };
+    const me = { skip: false, frame(t) {
+      const d = P()[k], w = M.list[Math.min(i, M.list.length - 1)]; if (d && zero === null) zero = d.turn || 0;
+      const v = d && M.val ? M.val(d, zero) : null, off = !d ? 9 : M.off ? M.off(d, w) : v === null ? 9 : Math.abs(v - w) / M.tol;
+      if (!over) { if (me.skip) { me.skip = false; i = (i + 1) % M.list.length; zero = null; hold = null; } else if (t > wait && off <= 1) { if (hold === null) hold = t; if (t - hold > 750) next(t, true); } else hold = null; }
+      const good = over || t < wait, h = hold === null ? 0 : Math.min(1, (t - hold) / 750), R = 96;
+      set('mart', art(k, d)); set('mport', T(0, 0, 30, d ? `${S.PORT[d.port]} 자리` : '꽂아 주세요', C.yellow));
+      set('stars', M.list.map((_, n) => `<g transform="translate(${n * 62} 0) scale(.82)">${star(30, n < i ? C.yellow : '#3a4a8c')}</g>`).join(''));
+      set('mask', T(0, 0, 56, over ? '다 맞췄어요!' : good ? '딱 맞았어요!' : M.ask(w, i), good ? C.yellow : '#fff')); set('mnow', T(0, 0, 40, d ? M.now(d, zero || 0) : '', '#bcd0ff'));
+      if (k === 'large') set('mgauge', over ? '' : `<g transform="rotate(${w * 30})"><path d="M0 ${-R - 14} l-13 -42 h26z" fill="${C.leaf}" stroke="${C.ink}" stroke-width="4"/></g>`);
+      else if (k === 'color') set('mgauge', i === 4 || over ? '' : `<rect x="-58" y="-36" width="116" height="72" rx="12" fill="${HUE[w][1]}" stroke="${C.ink}" stroke-width="5"/>`);
+      else { const X = (n) => Math.max(0, Math.min(1, n / M.max)) * 440 - 220; set('mgauge', `<rect x="-226" y="-22" width="452" height="44" rx="22" fill="#172352" stroke="#fff" stroke-width="4"/>${over ? '' : `<rect x="${X(w - M.tol)}" y="-22" width="${X(w + M.tol) - X(w - M.tol)}" height="44" fill="${C.leaf}"/>`}${v === null ? '' : `<circle cx="${X(v).toFixed(0)}" r="20" fill="${C.yellow}" stroke="${C.ink}" stroke-width="5"/>`}`); }
+      $('mhold').setAttribute('stroke-dasharray', `${(h * 2 * Math.PI * 172).toFixed(0)} 9999`);
+      const now = `${name} 미션 · ${Math.min(i, 5)} / 5`; if (now !== said) { said = now; hud(now); }
+    } };
+    S.show(me); S.draw(park() + `<rect width="1000" height="540" fill="#172352" opacity=".84"/><g transform="translate(252 320)"><circle r="172" fill="#26377c" stroke="${KIND[k][1]}" stroke-width="7"/><circle id="mhold" r="172" fill="none" stroke="${C.leaf}" stroke-width="17" stroke-dasharray="0 9999" transform="rotate(-90)"/><g id="mart" transform="translate(0 -22) scale(1.6)"></g>${k === 'large' ? '<g transform="translate(0 -22)"><g id="mgauge"></g></g>' : ''}<g id="mport" transform="translate(0 134)"></g></g><g id="stars" transform="translate(576 132)"></g><g id="mask" transform="translate(700 258)"></g>${k === 'large' ? '' : '<g id="mgauge" transform="translate(700 338)"></g>'}<g id="mnow" transform="translate(700 ${k === 'large' ? 340 : 426})"></g><g transform="translate(700 482)">${T(0, 0, 26, M.how, '#9fb0e6')}</g>`);
+    handBox([k]); line('맞출 때마다 친구와 바꿔 가며 해요. 맞춘 채로 잠깐 멈추면 별이 켜져요.', 'small'); button('다른 문제로', () => { me.skip = true; }, 'go second'); button('그만하기', menu, 'link');
   }
 
   // ---------- 센서 연주하기 ----------
@@ -2279,43 +2275,12 @@ window.ParkRush = function (cfg = {}) {
     practice(me) { const k = hands(me.hub); for (const x of k) x.style.display = 'flex'; return { go() {}, keys: k, text: '막대를 움직여 과녁에 맞추고 잠깐 멈춰요. 진짜 허브에서는 손으로 부품을 움직여요.' }; },
   });
 
-  // ---------- 달님의 웃는 얼굴 ----------
-  const mine = Array(25).fill(0), sec = { n: 3 };
-  function smile() {
-    const v = S.link.virtual; let seen = false, count = 0, lastKey = '';
-    const now = () => { const w = S.link.sensors.light; return w && w.now && ParkKit.lightOk() ? [...w.now].map(Number) : Array(25).fill(0); };
-    const me = { frame(t) { const p = now(), on = ParkKit.lit(p) > 3, key = p.join(''); set('moonface', lights(on ? p : Array(25).fill(0), 46, '#f7892b', '#f2d27c')); at('moon', 560, 300, `rotate(${on ? (Math.sin(t / 300) * 4).toFixed(1) : 0})`); at('hero', 170, 500 - (on ? Math.abs(Math.sin(t / 260)) * 70 : 0)); if (on && key !== lastKey) { lastKey = key; count++; S.beep([659, 880, 1175], 0.1); } if (on !== seen) { seen = on; hud(on ? '달님이 웃어요!' : count ? '또 켜 볼까요?' : '허브에 얼굴을 켜면<br>달님이 따라 해요'); } } };
-    S.show(me); S.draw(moonland() + `<g id="moon"><circle r="196" fill="${C.moon}" stroke="${C.ink}" stroke-width="7"/><g fill="${C.crater}"><circle cx="-142" cy="-92" r="15"/><circle cx="150" cy="82" r="19"/><circle cx="128" cy="-118" r="10"/></g><g id="moonface"></g></g><g id="hero">${rabbit()}</g>`); hud('허브에 얼굴을 켜면<br>달님이 따라 해요');
-    if (v) { const ed = ParkKit.editor(mine, '내가 켤 얼굴'); S.code([S.block('hat', '프로그램이 시작될 때'), S.block('light', ed, '을(를)', S.number(sec, 'n', 1, 5), '초동안 켜기')]); button('시작', () => { if (ParkKit.lit(mine) > 3) S.link.hub.program(...Program.slides([[...mine]], sec.n)); else hud('네모를 눌러<br>얼굴을 그려요'); }); }
-    else line('우리가 만든 웃는 얼굴 프로그램을 허브 버튼으로 시작해요.');
-    button('다 켰어요', () => { if (!count) { hud('먼저 웃는 얼굴을<br>켜 볼까요?'); return; } if (v) S.link.hub.stop(); S.popup('첫 코딩, 성공!', ['우리 코드로 웃는 얼굴을 켰어요.', '이제 다섯 친구를 이름 부르며 꽂아요.'], 3); S.beep([523, 659, 784, 1047, 1319], 0.13); S.clear(); button('모터 돌리러 가기', spin); button('다음 모둠', () => { S.prepare(stage(), smile); }, 'go second'); button('다른 것 하기', menu, 'link'); }, 'go second'); button('그만하기', menu, 'link');
-  }
-
-  // ---------- 모터야, 돌아라 ----------
-  const LAMPS = 10, give = { n: 1 };
-  Program.turnLarge = (n) => [[function* (h) { const a = h.hand.large; for (let i = 1; i <= n * 30; i++) { h.hand.large = a + i * 12; yield h.wait(0.03); } yield h.wait(0.3); }]];
-  function spin() {
-    const v = S.link.virtual; let sum = 0, last = null, hand = 0, laps = 0, moved = -9999;
-    const say = () => (!P().large ? '라지 모터를 A에<br>꽂아 주세요' : hand > 150 ? '손 말고 코드로<br>돌려 볼까요?' : laps ? `${laps}바퀴 돌았어요!` : '한 바퀴마다<br>등불이 하나 켜져요');
-    const me = { frame(t) {
-      const d = P().large; if (!d) last = null; else { const by = last === null ? 0 : d.turn - last; last = d.turn; if (Math.abs(by) > 0.5) { moved = t; if (ParkKit.lightOk()) { sum += by; hand = 0; } else hand += Math.abs(by); } }
-      const now = Math.floor((Math.abs(sum) + 12) / 360); if (now > laps) { laps = now; S.tone([523, 587, 659, 698, 784, 880, 988, 1047, 1175, 1319][Math.min(now, LAMPS) - 1], { sec: 0.5 }); }
-      set('big', PART.large(d ? d.turn : 0)); at('hero', 170, 505 - (t - moved < 400 ? Math.abs(Math.sin(t / 150)) * 60 : 0));
-      set('lamps', Array.from({ length: LAMPS }, (_, i) => `<circle cx="${140 + i * 80}" cy="${142 + Math.sin((i / (LAMPS - 1)) * Math.PI) * 26}" r="21" fill="${i < laps ? C.yellow : '#3a4a8c'}" stroke="${C.ink}" stroke-width="5"/>`).join('')); if (me.said !== say()) hud(me.said = say());
-    } };
-    S.show(me); S.draw(moonland() + `<path d="M100 130 Q500 180 900 130" fill="none" stroke="${C.ink}" stroke-width="5"/><g id="lamps"></g><g transform="translate(540 350) scale(1.9)"><g id="big"></g></g><g id="hero">${rabbit()}</g>`); hud(me.said = say());
-    if (v) { S.code([S.block('hat', '프로그램이 시작될 때'), S.block('motor', 'A 모터 ↻ 방향으로', S.number(give, 'n', 1, 5), '회전 만큼 작동하기')]); button('시작', () => S.link.hub.program(...Program.turnLarge(give.n))); }
-    else line('모터를 손에 들고, 우리가 만든 모터 프로그램을 허브 버튼으로 시작해요.');
-    button('다 돌렸어요', () => { if (!laps) { hud(me.said = '먼저 한 바퀴<br>돌려 볼까요?'); return; } if (v) S.link.hub.stop(); S.popup('모터 코딩, 성공!', [`우리 모터가 ${laps}바퀴 돌았어요.`, '이제 다섯 친구의 비밀을 찾아봐요.'], 3); S.beep([523, 659, 784, 1047], 0.13); S.clear(); button('부품 탐험으로', explore); button('다시 돌리기', spin, 'go second'); button('다른 것 하기', menu, 'link'); }, 'go second'); button('그만하기', menu, 'link');
-  }
   const stage = () => ParkLab.stage, menu = () => ParkLab.stage.menu(), open = () => S.prepare(ParkLab.stage, menu);
   const mini = (k, x, s = 0.62) => `<g transform="translate(${x} -4) scale(${s})">${PART[k](k === 'color' ? HUE.red[1] : 0)}</g>`, board = (r) => `<g transform="scale(${r / BR})">${rings}</g>`;
   window.ParkLab = {
     stage: null, teacher: shoot.teach, together: shoot.roomName, shoot,
     items: () => [
-      { name: '달님의 웃는 얼굴', sub: '첫 코딩: 얼굴을 켜요', note: '1번 프로그램', open: smile, pic: `<circle r="56" fill="${C.moon}"/>${lights(FACE, 15, '#f7892b')}` },
-      { name: '모터야, 돌아라', sub: '다섯 친구를 꽂고 모터부터!', note: '2번 프로그램', open: spin, pic: PART.large(40) },
-      { name: '부품 탐험', sub: '다섯 부품을 만져 봐요', note: '다섯 친구 만나기', open: explore, pic: mini('large', -70) + mini('force', 0, 0.7) + mini('color', 66) },
+      ...KEYS.map((k, i) => ({ name: `${KIND[k][0]} 미션`, sub: ['시곗바늘처럼 맞춰요', '바퀴를 세며 돌려요', '살살, 꾹 눌러요', '손으로 거리를 맞춰요', '같은 색을 찾아요'][i], note: `${i + 1}번째 친구`, open: () => mission(k), pic: `<g transform="scale(.95)">${PART[k](k === 'color' ? HUE.red[1] : 0)}</g>` })),
       { name: '센서 연주하기', sub: '손, 세기, 색으로 음악을!', note: '함께 연주하기', open: () => band(), pic: RAIN.slice(0, 7).map((c, i) => `<rect x="${-77 + i * 22}" y="${20 - i * 11}" width="19" height="${34 + i * 9}" rx="5" fill="${c}"/>`).join('') },
       { name: '타겟 맞추기', sub: '점점 어려워지는 과녁', note: '마지막 게임 · ' + shoot.left(), open: shoot.open, pic: board(52) },
       shoot.card(board(44)),
