@@ -2288,18 +2288,37 @@ window.ParkRush = function (cfg = {}) {
     S.show(me); S.draw(moonland() + `<g id="moon"><circle r="196" fill="${C.moon}" stroke="${C.ink}" stroke-width="7"/><g fill="${C.crater}"><circle cx="-142" cy="-92" r="15"/><circle cx="150" cy="82" r="19"/><circle cx="128" cy="-118" r="10"/></g><g id="moonface"></g></g><g id="hero">${rabbit()}</g>`); hud('허브에 얼굴을 켜면<br>달님이 따라 해요');
     if (v) { const ed = ParkKit.editor(mine, '내가 켤 얼굴'); S.code([S.block('hat', '프로그램이 시작될 때'), S.block('light', ed, '을(를)', S.number(sec, 'n', 1, 5), '초동안 켜기')]); button('시작', () => { if (ParkKit.lit(mine) > 3) S.link.hub.program(...Program.slides([[...mine]], sec.n)); else hud('네모를 눌러<br>얼굴을 그려요'); }); }
     else line('우리가 만든 웃는 얼굴 프로그램을 허브 버튼으로 시작해요.');
-    button('놀이공원 문 열기', () => { if (!count) { hud('먼저 웃는 얼굴을<br>켜 볼까요?'); return; } if (v) S.link.hub.stop(); S.popup('놀이공원 첫날, 성공!', ['허브를 켜고, 부품을 만나고, 웃는 얼굴까지 켰어요.'], 3); S.beep([523, 659, 784, 1047, 1319], 0.13); S.clear(); button('다음 모둠', () => { S.prepare(stage(), smile); }); button('다른 것 하기', menu, 'go second'); }, 'go second'); button('그만하기', menu, 'link');
+    button('다 켰어요', () => { if (!count) { hud('먼저 웃는 얼굴을<br>켜 볼까요?'); return; } if (v) S.link.hub.stop(); S.popup('첫 코딩, 성공!', ['우리 코드로 웃는 얼굴을 켰어요.', '이제 다섯 친구를 이름 부르며 꽂아요.'], 3); S.beep([523, 659, 784, 1047, 1319], 0.13); S.clear(); button('모터 돌리러 가기', spin); button('다음 모둠', () => { S.prepare(stage(), smile); }, 'go second'); button('다른 것 하기', menu, 'link'); }, 'go second'); button('그만하기', menu, 'link');
+  }
+
+  // ---------- 모터야, 돌아라 ----------
+  const LAMPS = 10, give = { n: 1 };
+  Program.turnLarge = (n) => [[function* (h) { const a = h.hand.large; for (let i = 1; i <= n * 30; i++) { h.hand.large = a + i * 12; yield h.wait(0.03); } yield h.wait(0.3); }]];
+  function spin() {
+    const v = S.link.virtual; let sum = 0, last = null, hand = 0, laps = 0, moved = -9999;
+    const say = () => (!P().large ? '라지 모터를 A에<br>꽂아 주세요' : hand > 150 ? '손 말고 코드로<br>돌려 볼까요?' : laps ? `${laps}바퀴 돌았어요!` : '한 바퀴마다<br>등불이 하나 켜져요');
+    const me = { frame(t) {
+      const d = P().large; if (!d) last = null; else { const by = last === null ? 0 : d.turn - last; last = d.turn; if (Math.abs(by) > 0.5) { moved = t; if (ParkKit.lightOk()) { sum += by; hand = 0; } else hand += Math.abs(by); } }
+      const now = Math.floor((Math.abs(sum) + 12) / 360); if (now > laps) { laps = now; S.tone([523, 587, 659, 698, 784, 880, 988, 1047, 1175, 1319][Math.min(now, LAMPS) - 1], { sec: 0.5 }); }
+      set('big', PART.large(d ? d.turn : 0)); at('hero', 170, 505 - (t - moved < 400 ? Math.abs(Math.sin(t / 150)) * 60 : 0));
+      set('lamps', Array.from({ length: LAMPS }, (_, i) => `<circle cx="${140 + i * 80}" cy="${142 + Math.sin((i / (LAMPS - 1)) * Math.PI) * 26}" r="21" fill="${i < laps ? C.yellow : '#3a4a8c'}" stroke="${C.ink}" stroke-width="5"/>`).join('')); if (me.said !== say()) hud(me.said = say());
+    } };
+    S.show(me); S.draw(moonland() + `<path d="M100 130 Q500 180 900 130" fill="none" stroke="${C.ink}" stroke-width="5"/><g id="lamps"></g><g transform="translate(540 350) scale(1.9)"><g id="big"></g></g><g id="hero">${rabbit()}</g>`); hud(me.said = say());
+    if (v) { S.code([S.block('hat', '프로그램이 시작될 때'), S.block('motor', 'A 모터 ↻ 방향으로', S.number(give, 'n', 1, 5), '회전 만큼 작동하기')]); button('시작', () => S.link.hub.program(...Program.turnLarge(give.n))); }
+    else line('모터를 손에 들고, 우리가 만든 모터 프로그램을 허브 버튼으로 시작해요.');
+    button('다 돌렸어요', () => { if (!laps) { hud(me.said = '먼저 한 바퀴<br>돌려 볼까요?'); return; } if (v) S.link.hub.stop(); S.popup('모터 코딩, 성공!', [`우리 모터가 ${laps}바퀴 돌았어요.`, '이제 다섯 친구의 비밀을 찾아봐요.'], 3); S.beep([523, 659, 784, 1047], 0.13); S.clear(); button('부품 탐험으로', explore); button('다시 돌리기', spin, 'go second'); button('다른 것 하기', menu, 'link'); }, 'go second'); button('그만하기', menu, 'link');
   }
   const stage = () => ParkLab.stage, menu = () => ParkLab.stage.menu(), open = () => S.prepare(ParkLab.stage, menu);
   const mini = (k, x, s = 0.62) => `<g transform="translate(${x} -4) scale(${s})">${PART[k](k === 'color' ? HUE.red[1] : 0)}</g>`, board = (r) => `<g transform="scale(${r / BR})">${rings}</g>`;
   window.ParkLab = {
     stage: null, teacher: shoot.teach, together: shoot.roomName, shoot,
     items: () => [
-      { name: '부품 탐험', sub: '다섯 부품을 만져 봐요', note: '1단계', open: explore, pic: mini('large', -70) + mini('force', 0, 0.7) + mini('color', 66) },
-      { name: '센서 연주하기', sub: '손, 세기, 색으로 음악을!', note: '1단계', open: () => band(), pic: RAIN.slice(0, 7).map((c, i) => `<rect x="${-77 + i * 22}" y="${20 - i * 11}" width="19" height="${34 + i * 9}" rx="5" fill="${c}"/>`).join('') },
-      { name: '타겟 맞추기', sub: '점점 어려워지는 과녁', note: '1단계 · ' + shoot.left(), open: shoot.open, pic: board(52) },
+      { name: '달님의 웃는 얼굴', sub: '첫 코딩: 얼굴을 켜요', note: '1번 프로그램', open: smile, pic: `<circle r="56" fill="${C.moon}"/>${lights(FACE, 15, '#f7892b')}` },
+      { name: '모터야, 돌아라', sub: '다섯 친구를 꽂고 모터부터!', note: '2번 프로그램', open: spin, pic: PART.large(40) },
+      { name: '부품 탐험', sub: '다섯 부품을 만져 봐요', note: '다섯 친구 만나기', open: explore, pic: mini('large', -70) + mini('force', 0, 0.7) + mini('color', 66) },
+      { name: '센서 연주하기', sub: '손, 세기, 색으로 음악을!', note: '함께 연주하기', open: () => band(), pic: RAIN.slice(0, 7).map((c, i) => `<rect x="${-77 + i * 22}" y="${20 - i * 11}" width="19" height="${34 + i * 9}" rx="5" fill="${c}"/>`).join('') },
+      { name: '타겟 맞추기', sub: '점점 어려워지는 과녁', note: '마지막 게임 · ' + shoot.left(), open: shoot.open, pic: board(52) },
       shoot.card(board(44)),
-      { name: '달님의 웃는 얼굴', sub: '첫 코딩: 얼굴을 켜요', note: '1단계 마무리', open: smile, pic: `<circle r="56" fill="${C.moon}"/>${lights(FACE, 15, '#f7892b')}` },
     ],
   };
 })();
