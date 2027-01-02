@@ -2165,54 +2165,74 @@ window.ParkRush = function (cfg = {}) {
   }
 
   // ---------- 센서 연주하기 ----------
-  const NOTE = [['도', 262], ['레', 294], ['미', 330], ['파', 349], ['솔', 392], ['라', 440], ['시', 494], ['높은 도', 523]], RAIN = ['#e8453c', '#f7892b', '#ffd23f', '#3bb54a', '#5db3d8', '#3f6fe8', '#a274c9', '#e8453c'];
+  const NOTE = [['도', 262], ['레', 294], ['미', 330], ['파', 349], ['솔', 392], ['라', 440], ['시', 494], ['높은 도', 523]], CM = (v) => 7 + v * 4; // 한 음이 4cm. 도 7cm, 높은 도 35cm
   const CHORD = { red: [262, 330, 392], yellow: [349, 440, 523], green: [392, 494, 587], blue: [440, 523, 659], sky: [294, 349, 440], magenta: [330, 392, 494], white: [523, 659, 784], black: [220, 262, 330] }, BOX = [262, 262, 392, 392, 440, 440, 392, 0, 349, 349, 330, 330, 294, 294, 262, 0, 392, 392, 349, 349, 330, 330, 294, 0, 392, 392, 349, 349, 330, 330, 294, 0, 262, 262, 392, 392, 440, 440, 392, 0, 349, 349, 330, 330, 294, 294, 262, 0]; // 작은 별
-  const zone = (mm) => (mm >= 50 && mm < 450 ? Math.floor((mm - 50) / 50) : -1);
+  const zone = (mm) => (mm >= 50 && mm < 370 ? Math.floor((mm - 50) / 40) : -1);
+  const PALM = `<path d="M-46 0 q0 -13 14 -13 h74 q10 0 10 9 q0 9 -10 9 h-88z" fill="#ffd9b8" stroke="${C.ink}" stroke-width="4"/>`;
   const play = (e, shift = 1) => { if (e.k === 'distance') S.tone(NOTE[e.v][1] * shift * 2, { sec: 0.5 }); if (e.k === 'force') S.tone(e.v ? 110 : 190, { sec: e.v ? 0.4 : 0.16, vol: e.v ? 0.6 : 0.25, type: 'sine', to: e.v ? 42 : 120 }); if (e.k === 'color') CHORD[e.v].forEach((f) => S.tone(f * shift, { sec: 0.7, vol: 0.1 })); if (e.k === 'medium') S.tone(e.v * shift * 2, { sec: 0.35, vol: 0.13, type: 'sine' }); };
   const nameOf = (e) => (e.k === 'distance' ? NOTE[e.v][0] : e.k === 'force' ? (e.v === 1 ? '쿵!' : e.v === 0 ? '톡' : '북') : e.k === 'color' ? HUE[e.v][0] : '또르르');
-  const icon = (e) => (e.k === 'distance' ? `<rect x="-15" y="-19" width="30" height="38" rx="8" fill="${RAIN[e.v]}" stroke="${C.ink}" stroke-width="3"/>` : e.k === 'force' ? `<circle r="${e.v ? 20 : 13}" fill="#a86f00" stroke="${C.ink}" stroke-width="3"/>` : e.k === 'color' ? `<rect x="-19" y="-19" width="38" height="38" rx="7" fill="${HUE[e.v][1]}" stroke="${C.ink}" stroke-width="3"/>` : `<g transform="scale(.42)">${PART.medium(0)}</g>`);
+  const icon = (e) => (e.k === 'distance' ? `<g transform="translate(0 4) scale(.56)">${PALM}</g>` : e.k === 'force' ? `<circle r="${e.v ? 20 : 13}" fill="#a86f00" stroke="${C.ink}" stroke-width="3"/>` : e.k === 'color' ? `<rect x="-19" y="-19" width="38" height="38" rx="7" fill="${HUE[e.v][1]}" stroke="${C.ink}" stroke-width="3"/>` : `<g transform="scale(.42)">${PART.medium(0)}</g>`);
   /* 악보 만들기: 세 센서를 돌아가며 쓰고, 같은 것이 이어 나오지 않는다 */
-  const LEVEL = { 1: { n: 8, sec: 0, name: '천천히' }, 2: { n: 10, sec: 7, name: '보통' }, 3: { n: 12, sec: 4, name: '빠르게' } };
+  const LEVEL = { 1: { n: 8, sec: 0, name: '천천히' }, 2: { n: 10, sec: 12, name: '보통' }, 3: { n: 12, sec: 7, name: '빠르게' } };
   function score(lv) {
     const out = [], kinds = ['distance', 'force', 'color']; let last = '';
     while (out.length < LEVEL[lv].n) {
       const k = out.length < 3 ? kinds[out.length] : lv === 3 && out.length % 5 === 4 ? 'medium' : pick(kinds), v = k === 'distance' ? pick(lv === 1 ? [0, 2, 4, 7] : [0, 1, 2, 3, 4, 5, 6, 7]) : k === 'force' ? (lv === 1 ? 2 : pick([0, 1])) : k === 'color' ? pick(EASY) : 0; if (k + v === last) continue; last = k + v; out.push({ k, v });
     } return out;
   }
-  function band(lv = 0) {
-    lv = lv > 0 ? lv : 0; const list = lv ? score(lv) : []; let i = 0, got = 0, over = false, due = null, lastHue = null, zin = -1, ztry = -1, zn = 0, press = null, mt = null, mi = 0, mrun = 0, lt = null, shift = 1, tell = '', flash = {}, log = [], started = !lv, missing = '', song = null, shake = 0;
-    const cards = () => set('score', list.map((e, j) => { const w = Math.min(76, 900 / list.length), x = 500 + (j - (list.length - 1) / 2) * w, on = j === i && !over; return `<g transform="translate(${x.toFixed(0)} 112)"><rect x="${-w / 2 + 3}" y="-40" width="${w - 6}" height="88" rx="12" fill="${e.hit ? '#2c8a55' : e.miss ? '#4a5583' : on ? '#fff' : '#26377c'}" stroke="${on ? C.yellow : '#fff'}" stroke-width="${on ? 6 : 2}"/><g transform="translate(0 -12)">${icon(e)}</g>${T(0, 37, 19, nameOf(e), on ? C.ink : '#fff')}</g>`; }).join(''));
-    const heard = (e, t) => {
-      play(e, shift); flash[e.k] = t; if (!lv || over || !started) return; const w = list[i]; log.push({ ...e, t });
-      const right = w.k === e.k && (w.k === 'medium' ? (mrun += 1) >= 6 : w.k === 'force' ? w.v === 2 || w.v === e.v : w.v === e.v);
-      if (right) { w.hit = 1; if (w.k === 'force') w.v = e.v; got++; step(t); } else if (w.k === e.k && w.k !== 'medium') { shake = t; tell = `${nameOf(e)}! ${w.k === 'distance' ? (e.v < w.v ? '손을 더 멀리' : '손을 더 가까이') : w.k === 'force' ? (w.v ? '더 세게 눌러요' : '더 살살 눌러요') : `${nameOf(w)}을 대요`}`; }
-    };
-    const step = (t) => { i++; mrun = 0; tell = ''; due = lv && LEVEL[lv].sec ? t + LEVEL[lv].sec * 1000 : null; cards(); if (i >= list.length) finish(); };
-    const finish = () => { over = true; cards(); setTimeout(() => { if (!S.isView(me)) return; const r = got / list.length, n = r >= 0.9 ? 3 : r >= 0.6 ? 2 : got ? 1 : 0; S.popup(n > 2 ? '멋진 연주였어요!' : '연주를 마쳤어요!', [`${list.length}개 가운데 ${got}개를 맞혔어요.`], n); S.beep([523, 659, 784, 1047]); S.clear(); button('우리 연주 다시 듣기', () => { song = { at: S.now(), j: 0 }; $('pop').hidden = true; }); if (lv < 3) button(`${LEVEL[lv + 1].name} 연주에 도전`, () => band(lv + 1)); button('또 연주하기', () => band(lv), 'go second'); button('연주 고르기', () => band(), 'go second'); button('다른 것 하기', menu, 'link'); }, 900); };
-    const me = {
-      frame(t) {
-        const p = P(); missing = need(lv === 3 ? ['distance', 'force', 'color', 'medium'] : ['distance', 'force', 'color']);
-        if (song) { const q = list.filter((e) => e.hit); while (song.j < q.length && t > song.at + song.j * 380) { const e = q[song.j]; play(e.k === 'medium' ? { k: 'medium', v: 392 } : e); flash[e.k] = t; song.j++; } if (song.j >= q.length) song = null; }
-        else {
-          if (p.distance) { const z = zone(p.distance.mm); if (z === ztry) zn++; else { ztry = z; zn = 0; } if (zn > 5 && z !== zin) { zin = z; if (z >= 0) heard({ k: 'distance', v: z }, t); } }
-          if (p.force) { const v = p.force.value; if (press) { press.top = Math.max(press.top, v); if (!press.done && t - press.t > 170) { press.done = 1; heard({ k: 'force', v: press.top >= 55 ? 1 : 0 }, t); } if (v < 4) { if (!press.done) heard({ k: 'force', v: press.top >= 55 ? 1 : 0 }, t); press = null; } } else if (v >= 6) press = { t, top: v }; }
-          if (p.color) { const h = p.color.hue; if (h !== lastHue) { lastHue = h; if (h) heard({ k: 'color', v: h }, t); } }
-          if (p.medium) { if (mt === null) mt = p.medium.turn; while (Math.abs(p.medium.turn - mt) >= 45) { mt += Math.sign(p.medium.turn - mt) * 45; const f = BOX[mi++ % BOX.length]; if (f) heard({ k: 'medium', v: f }, t); else mrun++; } }
-          if (p.large) { if (lt === null) lt = p.large.turn; const s = clamp(Math.round((p.large.turn - lt) / 30), -12, 12); shift = Math.pow(2, s / 12); set('dial', `<g transform="scale(.8)">${PART.large(p.large.angle)}</g>` + T(0, 74, 22, s ? (s > 0 ? `높게 ${s}` : `낮게 ${-s}`) : '보통 높이')); }
-          if (due && !over && t > due) { list[i].miss = 1; S.tone(150, { sec: 0.2, vol: 0.12 }); step(t); }
-        }
-        const mm = p.distance ? p.distance.mm : -1; at('palm', 366, 470 - clamp(mm > 0 ? mm : 480, 40, 480) * 0.58);
-        for (let j = 0; j < 8; j++) { const e = $('n' + j); if (e) { const o = zin === j ? '1' : '.5'; if (e.getAttribute('opacity') !== o) e.setAttribute('opacity', o); } }
-        const big = (k) => 1 + 0.25 * Math.max(0, 1 - (t - (flash[k] || -9999)) / 260); at('drum', 560, 360, `scale(${big('force').toFixed(3)})`); at('chord', 730, 360, `scale(${big('color').toFixed(3)})`); at('mbox', 900, 250, `scale(${big('medium').toFixed(3)})`); set('chordart', PART.color(p.color && p.color.hue ? HUE[p.color.hue][1] : '')); set('mboxart', PART.medium(p.medium ? p.medium.angle : 0)); set('drumart', PART.force(p.force ? p.force.value : 0)); at('hero', 120, 500 - 60 * Math.max(0, 1 - (t - Math.max(...Object.values(flash), -9999)) / 260));
-        const left = due && !over ? ` (${Math.max(0, Math.ceil((due - t) / 1000))}초)` : '', s = missing ? missing : tell && t - shake < 1800 ? tell : over ? '우리 악단의 연주' : lv ? (list[i] ? `${{ distance: '손 높이', force: '북', color: '색', medium: '오르골을 반 바퀴 넘게' }[list[i].k]} ${list[i].k === 'medium' ? '돌려요' : nameOf(list[i])}${left}` : '') : '센서로 마음껏 연주해요'; if (me.say !== s) hud(me.say = s);
-      },
-    };
-    S.show(me); S.draw(park() + '<rect width="1000" height="540" fill="#172352" opacity=".45"/>' + '<g id="score"></g>' + NOTE.map(([n], j) => `<g id="n${j}" opacity=".5"><rect x="236" y="${412 - j * 29}" width="190" height="27" rx="7" fill="${RAIN[j]}"/>${T(276, 433 - j * 29, 20, n, j === 2 ? C.ink : '#fff')}</g>`).join('') + `<g transform="translate(331 482) scale(.75)">${PART.distance()}</g><g id="palm"><path d="M-46 0 q0 -13 14 -13 h74 q10 0 10 9 q0 9 -10 9 h-88z" fill="#ffd9b8" stroke="${C.ink}" stroke-width="4"/></g>
+  /* 자유 연주: 다섯 부품이 모두 켜져 있다 */
+  function band() {
+    let lastHue = null, zin = -1, ztry = -1, zn = 0, press = null, mt = null, mi = 0, lt = null, shift = 1, flash = {};
+    const heard = (e, t) => { play(e, shift); flash[e.k] = t; };
+    const me = { frame(t) {
+      const p = P();
+      if (p.distance) { const z = zone(p.distance.mm); if (z === ztry) zn++; else { ztry = z; zn = 0; } if (zn > 5 && z !== zin) { zin = z; if (z >= 0) heard({ k: 'distance', v: z }, t); } }
+      if (p.force) { const v = p.force.value; if (press) { press.top = Math.max(press.top, v); if (!press.done && t - press.t > 170) { press.done = 1; heard({ k: 'force', v: press.top >= 55 ? 1 : 0 }, t); } if (v < 4) { if (!press.done) heard({ k: 'force', v: press.top >= 55 ? 1 : 0 }, t); press = null; } } else if (v >= 6) press = { t, top: v }; }
+      if (p.color) { const h = p.color.hue; if (h !== lastHue) { lastHue = h; if (h) heard({ k: 'color', v: h }, t); } }
+      if (p.medium) { if (mt === null) mt = p.medium.turn; while (Math.abs(p.medium.turn - mt) >= 45) { mt += Math.sign(p.medium.turn - mt) * 45; const f = BOX[mi++ % BOX.length]; if (f) heard({ k: 'medium', v: f }, t); } }
+      if (p.large) { if (lt === null) lt = p.large.turn; const s = clamp(Math.round((p.large.turn - lt) / 30), -12, 12); shift = Math.pow(2, s / 12); set('dial', `<g transform="scale(.8)">${PART.large(p.large.angle)}</g>` + T(0, 74, 22, s ? (s > 0 ? `높게 ${s}` : `낮게 ${-s}`) : '보통 높이')); }
+      const mm = p.distance ? p.distance.mm : -1; at('palm', 374, 462 - clamp(mm > 0 ? mm : 400, 40, 400) * 0.9);
+      for (let j = 0; j < 8; j++) { const e = $('n' + j); if (e) { const o = zin === j ? '1' : '.5'; if (e.getAttribute('opacity') !== o) e.setAttribute('opacity', o); } }
+      const big = (k) => 1 + 0.25 * Math.max(0, 1 - (t - (flash[k] || -9999)) / 260); at('drum', 560, 360, `scale(${big('force').toFixed(3)})`); at('chord', 730, 360, `scale(${big('color').toFixed(3)})`); at('mbox', 900, 250, `scale(${big('medium').toFixed(3)})`); set('chordart', PART.color(p.color && p.color.hue ? HUE[p.color.hue][1] : '')); set('mboxart', PART.medium(p.medium ? p.medium.angle : 0)); set('drumart', PART.force(p.force ? p.force.value : 0)); at('hero', 120, 500 - 60 * Math.max(0, 1 - (t - Math.max(...Object.values(flash), -9999)) / 260));
+      const say = need(['distance', 'force', 'color']) || '센서로 마음껏 연주해요'; if (me.say !== say) hud(me.say = say);
+    } };
+    S.show(me); S.draw(park() + '<rect width="1000" height="540" fill="#172352" opacity=".45"/>' + NOTE.map(([n], j) => `<g id="n${j}" opacity=".5"><rect x="206" y="${385 - j * 36}" width="220" height="33" rx="8" fill="#3f6fe8" stroke="#fff" stroke-width="2"/>${T(244, 409 - j * 36, 20, n)}${T(298, 408 - j * 36, 17, CM(j) + 'cm', '#dfe8ff')}</g>`).join('') + `<g transform="translate(316 478) scale(.75)">${PART.distance()}</g><g id="palm">${PALM}</g>
       <g id="drum"><g id="drumart" transform="scale(1.3)"></g>${T(0, 92, 24, '톡 · 쿵 북')}</g><g id="chord"><g id="chordart" transform="scale(1.3)"></g>${T(0, 92, 24, '색 화음')}</g><g id="mbox"><g id="mboxart" transform="scale(.95)"></g>${T(0, 72, 22, '오르골')}</g><g id="dial" transform="translate(900 410)"></g><g id="hero">${`<g transform="scale(.85)">${rabbit()}</g>`}</g>`);
-    cards(); handBox();
-    if (lv) { const b = button('연주 시작', () => { b.remove(); started = true; due = LEVEL[lv].sec ? S.now() + LEVEL[lv].sec * 1000 : null; line('하얀 칸에 나온 것을 연주해요. 한 사람이 센서 하나씩!', 'small'); }); button('연주 고르기', () => band(), 'go second'); }
-    else { for (const n of [1, 2, 3]) button(`악보 보고 연주: ${LEVEL[n].name}`, () => band(n), n > 1 ? 'go second' : 'go'); line('손 높이는 도레미, 누르는 세기는 북, 색은 화음, 미디엄 모터는 오르골, 라지 모터는 음 높이예요.', 'small'); }
-    button('그만하기', menu, 'link');
+    handBox(); for (const n of [1, 2, 3]) button(`악보 보고 연주: ${LEVEL[n].name}`, () => concert(n), n > 1 ? 'go second' : 'go'); line('손 높이는 도레미, 누르는 세기는 북, 색은 화음, 미디엄 모터는 오르골, 라지 모터는 음 높이예요.', 'small'); button('그만하기', menu, 'link');
+  }
+  /* 악보 연주: 지금 칸에 쓸 센서 하나만 켜진다. 다른 센서는 건드려도 소리가 나지 않고 틀린 것으로 치지 않는다 */
+  function concert(lv) {
+    const list = score(lv), kinds = ['distance', 'force', 'color'].concat(list.some((e) => e.k === 'medium') ? ['medium'] : []), wide = [0, 35, 25, 20][lv];
+    let i = 0, got = 0, over = false, started = false, due = null, since = null, wait = 0, top = 0, t0 = null, tick = 0, mi = 0, song = null, tip = '', tipAt = -9999, skip = false;
+    const cards = () => set('score', list.map((e, j) => { const w = Math.min(92, 940 / list.length), x = 500 + (j - (list.length - 1) / 2) * w, on = j === i && !over; return `<g transform="translate(${x.toFixed(0)} 108)"><rect x="${-w / 2 + 3}" y="-40" width="${w - 6}" height="88" rx="12" fill="${e.hit ? '#2c8a55' : e.miss ? '#4a5583' : on ? '#fff' : '#26377c'}" stroke="${on ? C.yellow : '#fff'}" stroke-width="${on ? 7 : 2}"/><g transform="translate(0 -12)">${icon(e)}</g>${T(0, 37, 19, nameOf(e), on ? C.ink : '#fff')}</g>`; }).join(''));
+    const next = (t, hit) => { const w = list[i]; if (hit) { w.hit = 1; got++; if (w.k !== 'medium') play(w); } else { w.miss = 1; S.tone(150, { sec: 0.2, vol: 0.12 }); } i++; since = null; top = 0; t0 = null; tip = ''; wait = t + (lv === 1 ? 800 : 500); due = LEVEL[lv].sec ? wait + LEVEL[lv].sec * 1000 : null; if (i >= list.length) finish(); cards(); };
+    const finish = () => { over = true; setTimeout(() => { if (!S.isView(me)) return; const r = got / list.length, n = r >= 0.9 ? 3 : r >= 0.6 ? 2 : got ? 1 : 0; S.popup(n > 2 ? '멋진 연주였어요!' : '연주를 마쳤어요!', [`${list.length}개 가운데 ${got}개를 연주했어요.`], n); S.beep([523, 659, 784, 1047]); S.clear(); button('우리 연주 다시 듣기', () => { song = { at: S.now(), j: 0 }; $('pop').hidden = true; }); if (lv < 3) button(`${LEVEL[lv + 1].name} 연주에 도전`, () => concert(lv + 1)); button('또 연주하기', () => concert(lv), 'go second'); button('자유 연주', () => band(), 'go second'); button('다른 것 하기', menu, 'link'); }, 900); };
+    const ASK = { distance: (v) => `손을 ${CM(v)}cm에! “${NOTE[v][0]}”`, force: (v) => (v === 2 ? '북을 눌러요!' : v ? '세게 쿵!' : '살살 톡!'), color: (v) => `${HUE[v][0]} 블록을 대요!`, medium: () => '반 바퀴 돌려요!' };
+    const bar = (a, b, v, max) => { const X = (n) => clamp(n / max, 0, 1) * 480 - 240; return `<rect x="-246" y="-24" width="492" height="48" rx="24" fill="#172352" stroke="#fff" stroke-width="4"/><rect x="${X(a).toFixed(0)}" y="-24" width="${(X(b) - X(a)).toFixed(0)}" height="48" fill="${C.leaf}"/>${v === null ? '' : `<circle cx="${X(v).toFixed(0)}" r="22" fill="${C.yellow}" stroke="${C.ink}" stroke-width="5"/>`}`; };
+    const hold = (ok, t, ms) => { if (!ok) { since = null; return false; } if (since === null) since = t; return t - since >= ms; };
+    const me = { frame(t) {
+      if (song) { const q = list.filter((e) => e.hit); while (song.j < q.length && t > song.at + song.j * 420) { const e = q[song.j]; play(e.k === 'medium' ? { k: 'medium', v: 392 } : e); song.j++; } if (song.j >= q.length) song = null; return; }
+      if (over) return; const w = list[i], k = w.k, d = P()[k], live = started && t > wait; let help = '', gauge = '';
+      if (skip) { skip = false; if (started) next(t, false); return; }
+      if (k === 'distance') {
+        const mm = d && d.mm > 0 ? d.mm : null, want = CM(w.v) * 10, off = mm === null ? null : mm - want, ok = off !== null && Math.abs(off) <= wide;
+        gauge = bar((want - wide) / 10, (want + wide) / 10, mm === null ? null : mm / 10, 42); help = off === null ? '손바닥을 센서 앞에 펴요' : ok ? '좋아요! 그대로 멈춰요' : off < 0 ? '조금 더 멀리' : '조금 더 가까이'; if (live && hold(ok, t, 350)) return next(t, true);
+      } else if (k === 'force') {
+        const v = d ? d.value : 0; gauge = bar(w.v === 1 ? 45 : 5, w.v === 0 ? 60 : 100, v, 100); help = w.v === 2 ? '손가락으로 꾹 눌러요' : w.v ? '더 세게, 초록 칸까지!' : '살짝 눌렀다 떼요';
+        if (live && d) { if (w.v === 2 ? v >= 6 : w.v === 1 && v >= 45) return next(t, true); if (w.v === 0) { top = Math.max(top, v); if (v < 4 && top >= 5) { const good = top <= 60; top = 0; if (good) return next(t, true); play({ k: 'force', v: 1 }); tip = '너무 셌어요. 더 살살!'; tipAt = t; } } }
+      } else if (k === 'color') {
+        const h = d ? d.hue : null; gauge = `<rect x="-90" y="-32" width="180" height="64" rx="14" fill="${HUE[w.v][1]}" stroke="#fff" stroke-width="5"/>`; help = !h ? '블록을 손톱만큼 띄워서 대요' : h === w.v ? '딱 맞아요!' : `지금은 ${HUE[h][0]}이에요`; if (live && hold(h === w.v, t, 250)) return next(t, true);
+      } else {
+        if (d && live && t0 === null) { t0 = d.turn; tick = 0; } const a = d && t0 !== null ? Math.abs(d.turn - t0) : 0; gauge = bar(0, Math.min(180, a), null, 180); help = '빨간 표시가 반대쪽에 갈 때까지'; if (live && d) { while (a >= (tick + 1) * 45) { tick++; const f = BOX[mi++ % BOX.length]; play({ k: 'medium', v: f || 392 }); } if (a >= 180) return next(t, true); }
+      }
+      if (live && due && t > due) return next(t, false); if (!d) help = `${KIND[k][0]}를 꽂아 주세요`; else if (tip && t - tipAt < 1600) help = tip;
+      const done = started && !live && i > 0; set('cart', art(k, d)); $('cring').setAttribute('stroke', done ? C.leaf : KIND[k][1]); set('cport', T(0, 0, 30, d ? `${S.PORT[d.port]} 자리` : '안 꽂혔어요', C.yellow)); set('cwho', T(0, 0, 34, `${KIND[k][0]} 차례!`, C.yellow)); set('cask', T(0, 0, 50, ASK[k](w.v))); set('cgauge', gauge); set('chelp', T(0, 0, 32, help, '#bcd0ff'));
+      set('crow', kinds.map((q, n) => `<g transform="translate(${(n - (kinds.length - 1) / 2) * 120} 0) scale(.5)" opacity="${q === k ? 1 : 0.2}">${q === k ? `<rect x="-76" y="-72" width="152" height="144" rx="24" fill="none" stroke="${C.yellow}" stroke-width="10"/>` : ''}${PART[q](0)}</g>`).join(''));
+      const s = started ? `${i + 1} / ${list.length}${live && due ? ` · ${Math.max(0, Math.ceil((due - t) / 1000))}초` : ''}` : '악보를 보고 “연주 시작”을 눌러요'; if (me.say !== s) hud(me.say = s);
+    } };
+    S.show(me); S.draw(park() + `<rect width="1000" height="540" fill="#172352" opacity=".84"/><g id="score"></g><g transform="translate(200 350)"><circle id="cring" r="140" fill="#26377c" stroke="#fff" stroke-width="12"/><g id="cart" transform="translate(0 -18) scale(1.35)"></g><g id="cport" transform="translate(0 112)"></g></g><g id="cwho" transform="translate(650 214)"></g><g id="cask" transform="translate(650 276)"></g><g id="cgauge" transform="translate(650 332)"></g><g id="chelp" transform="translate(650 402)"></g><g id="crow" transform="translate(650 472)"></g>`);
+    cards(); handBox(kinds); line('노란 테두리 칸이 지금 차례예요. 그림에 나온 센서만 켜져 있어요.', 'small');
+    const b = button('연주 시작', () => { b.remove(); started = true; wait = S.now() + 300; due = LEVEL[lv].sec ? wait + LEVEL[lv].sec * 1000 : null; button('이 칸 건너뛰기', () => { skip = true; }, 'go second'); }); button('자유 연주로', () => band(), 'go second'); button('그만하기', menu, 'link');
   }
 
   // ---------- 타겟 맞추기 ----------
@@ -2281,7 +2301,7 @@ window.ParkRush = function (cfg = {}) {
     stage: null, teacher: shoot.teach, together: shoot.roomName, shoot,
     items: () => [
       ...KEYS.map((k, i) => ({ name: `${KIND[k][0]} 미션`, sub: ['시곗바늘처럼 맞춰요', '바퀴를 세며 돌려요', '살살, 꾹 눌러요', '손으로 거리를 맞춰요', '여덟 가지 색을 찾아요'][i], note: `${i + 1}번째 친구`, open: () => mission(k), pic: `<g transform="scale(.95)">${PART[k](k === 'color' ? HUE.red[1] : 0)}</g>` })),
-      { name: '센서 연주하기', sub: '손, 세기, 색으로 음악을!', note: '함께 연주하기', open: () => band(), pic: RAIN.slice(0, 7).map((c, i) => `<rect x="${-77 + i * 22}" y="${20 - i * 11}" width="19" height="${34 + i * 9}" rx="5" fill="${c}"/>`).join('') },
+      { name: '센서 연주하기', sub: '손, 세기, 색으로 음악을!', note: '함께 연주하기', open: () => band(), pic: ['#e8453c', '#f7892b', '#ffd23f', '#3bb54a', '#5db3d8', '#3f6fe8', '#a274c9'].map((c, i) => `<rect x="${-77 + i * 22}" y="${20 - i * 11}" width="19" height="${34 + i * 9}" rx="5" fill="${c}"/>`).join('') },
       { name: '타겟 맞추기', sub: '점점 어려워지는 과녁', note: '마지막 게임 · ' + shoot.left(), open: shoot.open, pic: board(52) },
       shoot.card(board(44)),
     ],
